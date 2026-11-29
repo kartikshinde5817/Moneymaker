@@ -1153,6 +1153,7 @@ VIEWS.leads = async function () {
       <div><h2>Leads</h2><p>${data.total} matching. Click any row for the evidence behind it.</p></div>
       <div class="row">
         <a class="btn" href="/api/export/leads.xlsx">Export Excel</a>
+        <button class="btn danger" onclick="clearAllLeads()">Delete all leads</button>
       </div>
     </div>
     <div class="filters">
@@ -1211,6 +1212,20 @@ function rowHtml(l) {
 function closeDrawer() { $('#drawer').classList.remove('on'); $('#drawerBg').classList.remove('on'); }
 $('#drawerBg').onclick = closeDrawer;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+async function clearAllLeads() {
+  const typed = prompt('This deletes ALL your leads, with their drafts, queued and sent emails and WhatsApp messages.\n'
+    + 'Your agents and settings stay. Anyone you already emailed is kept on your do-not-contact list.\n\n'
+    + 'Type DELETE to confirm:');
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== 'DELETE') { toast('Nothing was deleted', 'bad'); return; }
+  try {
+    const r = await post('/api/leads/clear');
+    toast(`Deleted ${r.leads} leads and ${r.emails} emails`, 'good');
+    window._pending = 0;
+    go('leads');
+  } catch (e) { toast(e.message, 'bad'); }
+}
 
 async function openLead(id) {
   const d = $('#drawer');

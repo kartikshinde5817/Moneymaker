@@ -530,6 +530,17 @@ class OpenStreetMapSource:
                                 category=term, industry=term,
                             )
                             p.identifiers.append(("osm_id", osm_id))
+                            if (service_category == "web_development" and not p.website
+                                    and (p.phone or p.email)):
+                                # The pipeline checks the usual web addresses before this
+                                # is believed, so a business is never told it has no
+                                # site when it does.
+                                p.signals.append(RawSignal(
+                                    signal_type="no_website", evidence_class=INFERRED,
+                                    quote=f"{name} has no website on its OpenStreetMap listing, "
+                                          f"and none was found at the usual web addresses.",
+                                    observed_at=utcnow(), source_url=p.source_url, confidence=0.7,
+                                ))
                             out.prospects.append(p)
                             if len(out.prospects) >= limit:
                                 break

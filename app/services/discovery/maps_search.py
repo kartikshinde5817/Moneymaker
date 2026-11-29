@@ -33,9 +33,13 @@ ALL_COUNTRIES = ["GB", "US", "IE", "NL", "AE", "AU", "NZ", "SG", "IN", "ZA", "FR
 # What to look for on the map. Local, owner-run businesses are the best fit for
 # a website or marketing pitch; sites that run on plant and process suit vision.
 PLACE_TYPES = {
-    WEB: ["restaurant", "dentist", "hair salon", "plumber", "electrician", "gym", "estate agent",
-          "accountant", "boutique", "builder", "wedding venue", "car repair garage", "florist",
-          "physiotherapist", "bakery", "photographer", "yoga studio", "optician"],
+    # Owner-run trades and local services: the businesses most often trading
+    # with no website, or only a Facebook page.
+    WEB: ["plumber", "electrician", "builder", "painter and decorator", "carpenter", "roofer",
+          "car repair garage", "mobile mechanic", "cleaning service", "gardener", "locksmith",
+          "barber", "nail salon", "beauty salon", "tailor", "takeaway", "cafe", "bakery",
+          "florist", "dog groomer", "driving school", "tutor", "handyman", "removal company",
+          "caterer", "photographer", "personal trainer", "tiler", "plasterer", "car wash"],
     DM: ["restaurant", "dentist", "gym", "hair salon", "estate agent", "solicitor", "physiotherapist",
          "wedding venue", "interior designer", "veterinary clinic", "cafe", "boutique", "driving school"],
     CV: ["manufacturing company", "factory", "warehouse", "food processing plant", "logistics company",
@@ -85,6 +89,9 @@ class SerperPlacesSource:
             out.errors.append("serper_places: choose at least one city or turn on city rotation")
             return out
         types = _rotate(_place_types(service_category), 3)
+        # Businesses without a website rarely make the first page of results,
+        # so the website bot looks one page deeper.
+        pages = 2 if service_category == WEB else 1
         seen: set[str] = set()
         try:
             with httpx.Client(timeout=30) as c:
@@ -92,18 +99,19 @@ class SerperPlacesSource:
                     country = COUNTRY_OF_CITY.get(city) or countries[0]
                     if country not in countries:
                         country = countries[0]
-                    for kind in types:
+                    for kind, page in [(k, p) for k in types for p in range(1, pages + 1)]:
                         if len(out.prospects) >= limit:
                             break
                         query = f"{kind} in {city}"
                         r = c.post(PLACES_URL, headers={"X-API-KEY": settings.serper_api_key,
                                                         "Content-Type": "application/json"},
-                                   json={"q": query, "gl": country.lower(), "hl": "en", "num": 20})
+                                   json={"q": query, "gl": country.lower(), "hl": "en", "num": 20,
+                                         "page": page})
                         if r.status_code != 200:
                             out.errors.append(f"serper places HTTP {r.status_code} for {query}")
                             continue
                         found = r.json().get("places") or []
-                        out.queries.append((query, len(found)))
+                        out.queries.append((f"{query} (page {page})", len(found)))
                         out.cost_usd += 0.001
                         for item in found:
                             p = self._to_prospect(item, service_category, country, city, kind, seen)
@@ -125,6 +133,12 @@ class SerperPlacesSource:
             return None
         seen.add(cid or name.lower())
         site = (item.get("website") or "").strip()
+        # Google often hides the real address behind a google.com/goto link. The
+        # business HAS a website then - we just can't see which - so it is never
+        # reported as "no website".
+        hidden_site = "google." in site and "/goto" in site
+        if hidden_site:
+            site = ""
         only_social = bool(site) and is_third_party_host(site)
         if only_social:
             site = ""
@@ -138,11 +152,21 @@ class SerperPlacesSource:
             # The site comes from the business's own Maps listing, so it is theirs
             # even when the domain does not spell out the name.
             extra={"website_verified": bool(site), "rating": item.get("rating"),
-                   "reviews": item.get("ratingCount")},
+                   "reviews": item.get("ratingCount"), "has_website": bool(site) or hidden_site,
+                   "only_social": only_social},
         )
         if cid:
             p.identifiers.append(("google_cid", cid))
-        if not site and service in (WEB, DM):
+        reviews = int(item.get("ratingCount") or 0)
+        if reviews >= 3:
+            # A business people are reviewing is trading now - worth contacting.
+            p.signals.append(RawSignal(
+                signal_type="active_listing", evidence_class=INFERRED, observed_at=utcnow(),
+                quote=f"{name} has {reviews} customer reviews on Google Maps"
+                      + (f" (rated {item.get('rating')})" if item.get("rating") else "") + ".",
+                source_url=link, confidence=0.9,
+            ))
+        if not site and not hidden_site and service in (WEB, DM):
             how = "only a social-media page" if only_social else "no website"
             p.signals.append(RawSignal(
                 signal_type="no_website", evidence_class=INFERRED, observed_at=utcnow(),

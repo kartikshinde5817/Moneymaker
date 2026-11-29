@@ -187,6 +187,10 @@ class Bot(Base):
     trial_hours: Mapped[int | None] = mapped_column(Integer)
     month_days: Mapped[int | None] = mapped_column(Integer)
     year_days: Mapped[int | None] = mapped_column(Integer)
+    # Who the agent goes after. "no_website": only businesses with no website
+    # (or just a social page / holding page) and people asking for a website
+    # project. "all": also businesses whose existing website needs work.
+    target: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
 
 

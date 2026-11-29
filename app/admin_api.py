@@ -259,6 +259,12 @@ class RevokeIn(BaseModel):
     bot: str
 
 
+@router.post("/customers/{user_id}/clear-leads")
+def clear_user_leads(user_id: int, db: Session = Depends(get_db)):
+    u = _customer(db, user_id)
+    return {"ok": True, **workspace.clear_leads(db, u.id)}
+
+
 @router.delete("/customers/{user_id}")
 def delete_customer(user_id: int, db: Session = Depends(get_db)):
     """Delete the account and everything it owns. This cannot be undone."""
@@ -365,6 +371,7 @@ class BotIn(BaseModel):
     trial_hours: int | None = Field(None, ge=1, le=24 * 60)
     month_days: int | None = Field(None, ge=1, le=366)
     year_days: int | None = Field(None, ge=1, le=3660)
+    target: str | None = None
 
 
 _DAYS = ("mon-fri", "daily", "weekends")
@@ -390,6 +397,8 @@ def update_bot(key: str, payload: BotIn, db: Session = Depends(get_db)):
     if "sources" in data:
         known = {s["key"] for s in available_sources()}
         data["sources"] = [s for s in dict.fromkeys(data["sources"] or []) if s in known]
+    if data.get("target") not in (None, "no_website", "all"):
+        raise HTTPException(400, "Target must be no_website or all.")
     if data.get("schedule_days") not in (None, *_DAYS):
         raise HTTPException(400, "Run days must be Mon-Fri, every day or weekends.")
     if data.get("schedule_time"):

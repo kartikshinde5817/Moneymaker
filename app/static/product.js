@@ -183,6 +183,9 @@ function botFacts(bot) {
   const rows = [
     ['Available in', (a.countries || []).map(c => (names[c] || {}).name || c).join(', ') || '—'],
     ['You choose', 'which of those countries and cities to search, and the days and time it runs'],
+    ...(bot.key === 'web_development' ? [['Goes after', a.target === 'no_website'
+      ? 'businesses with no website (or only a Facebook page), and people asking for a website'
+      : 'businesses with no website, and businesses whose website needs work']] : []),
     ['Leads per run', `up to ${a.leads_per_run || '—'}`],
     ['Searches', (a.sources || []).length ? a.sources.map(k => SOURCE_LABEL[k] || k).join(', ') : 'every available source'],
     ['Free trial', pl.trial_hours ? fmtHours(pl.trial_hours) : '—'],
@@ -624,6 +627,7 @@ async function openCustomer(id) {
         ${c.status === 'active' ? `<button class="btn danger" onclick="setCustomerStatus(${c.id},'suspended')">Block account</button>`
           : `<button class="btn good" onclick="setCustomerStatus(${c.id},'active')">Unblock account</button>`}
         <button class="btn" onclick="resetCustomerPassword(${c.id})">Set a new password</button>
+        <button class="btn" onclick="clearUserLeads(${c.id}, ${c.usage.leads})">Clear all leads</button>
       </div>
       <p class="fine" style="margin-top:10px;font-size:12px">Blocking signs them out everywhere and stops their agents and sending.
         Nothing is deleted: their leads, emails and settings are kept, and everything works again when you unblock.</p></div>
@@ -649,6 +653,15 @@ async function setCustomerStatus(id, status) {
   if (status === 'suspended' && !confirm('Block this account?\n\nThey are signed out immediately and cannot sign in. Their data is kept.')) return;
   try { await patch(`/api/admin/customers/${id}`, { status }); toast(status === 'active' ? 'Account unblocked' : 'Account blocked', 'good'); openCustomer(id); if (VIEW === 'customers') VIEWS.customers(); }
   catch (e) { toast(e.message, 'bad'); }
+}
+async function clearUserLeads(id, n) {
+  if (!confirm(`Delete all ${n} leads of this user, with their drafts, queued and sent emails?\n\n`
+    + 'Their agents, settings and plans stay. People already emailed stay on their do-not-contact list.')) return;
+  try {
+    const r = await post(`/api/admin/customers/${id}/clear-leads`);
+    toast(`Deleted ${r.leads} leads and ${r.emails} emails`, 'good');
+    openCustomer(id);
+  } catch (e) { toast(e.message, 'bad'); }
 }
 async function markVerified(id) {
   try { await patch(`/api/admin/customers/${id}`, { email_verified: true }); toast('Marked as verified', 'good'); openCustomer(id); }
@@ -704,6 +717,11 @@ VIEWS.adminbots = async function () {
           <div class="inp" style="margin-top:12px"><label>Lead sources <span class="opt">none selected = every available source</span></label>
             <div class="chips bSources">${(META.sources || []).map(x =>
               chk(x.key, SOURCE_LABEL[x.key] || x.label, (b.agent.sources || []).includes(x.key), x.available ? '' : 'key missing', !x.available)).join('')}</div></div>
+          ${b.key === 'web_development' ? `<div class="inp" style="margin-top:12px"><label>Who to go after</label>
+            <select class="a_target">
+              <option value="no_website" ${b.agent.target === 'no_website' ? 'selected' : ''}>Only businesses with no website, and people asking for a website</option>
+              <option value="all" ${b.agent.target !== 'no_website' ? 'selected' : ''}>Also businesses whose current website needs work</option>
+            </select></div>` : ''}
           <div class="pgrid" style="margin-top:12px">
             <div class="inp"><label>Leads per run <span class="opt">most</span></label><input type="number" min="1" max="500" class="a_leads" value="${b.agent.leads_per_run}"></div>
             <div class="inp"><label>Min score <span class="opt">lowest</span></label><input type="number" min="0" max="100" class="a_score" value="${b.agent.min_score}"></div>
@@ -737,6 +755,7 @@ async function saveBot(key) {
     sources: [...card.querySelectorAll('.bSources .chk.on')].map(x => x.dataset.v),
     leads_per_run: +v('.a_leads') || 25, min_score: +v('.a_score'),
     trial_hours: v('.t_hours') ? +v('.t_hours') : null,
+    ...(card.querySelector('.a_target') ? { target: v('.a_target') } : {}),
     month_days: +v('.t_month') || 30, year_days: +v('.t_year') || 365,
   };
   if (!body.countries.length) { toast('Pick at least one country for this bot', 'bad'); return; }

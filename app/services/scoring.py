@@ -64,6 +64,7 @@ RULES: dict[str, Rule] = {r.code: r for r in [
     Rule("verified_email", 8, "Deliverable business email on file"),
     Rule("role_email", 3, "Only a generic role address"),
     Rule("has_phone", 3, "Phone number on file"),
+    Rule("active_listing", 8, "Trading business with customer reviews on Google Maps"),
     Rule("size_band_match", 7, "Company size inside target band"),
 
     # Penalties.
@@ -92,6 +93,12 @@ TARGET_INDUSTRY_HINTS = {
     "web_development": (
         "restaurant", "cafe", "hotel", "salon", "gym", "clinic", "dental",
         "retail", "shop", "estate", "law", "travel", "newly incorporated",
+        # owner-run trades and local services, often with no website
+        "plumb", "electric", "builder", "building", "tiling", "tiler", "plaster", "roof",
+        "decorat", "painter", "garage", "mechanic", "clean", "garden", "landscap", "locksmith",
+        "barber", "beauty", "nail", "tailor", "takeaway", "bakery", "florist", "groom",
+        "driving", "tutor", "handyman", "removal", "cater", "photograph", "trainer",
+        "car wash", "carpent", "joiner", "bathroom", "kitchen",
     ),
     "computer_vision": (
         "manufact", "factory", "warehouse", "logistic", "construction",

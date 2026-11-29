@@ -104,7 +104,21 @@ def seed_bots(db: Session) -> None:
     agents = {c["service_category"]: c for c in DEFAULT_CAMPAIGNS}
     for key, bot in have.items():
         fill_agent_defaults(bot, agents.get(key))
+    _once_add_maps_to_web_bot(db, have.get("web_development"))
     db.flush()
+
+
+def _once_add_maps_to_web_bot(db: Session, bot: Bot | None) -> None:
+    """Google Maps is the best place to find businesses with no website, so the
+    Web Development bot gets it once. If the admin removes it later, it stays removed."""
+    from app.models import AppState
+
+    flag = "maps_added_to_web_bot"
+    if bot is None or db.get(AppState, flag):
+        return
+    if "serper_places" not in (bot.sources or []):
+        bot.sources = ["serper_places", *(bot.sources or [])]
+    db.add(AppState(key=flag, value={"done": True}))
 
 
 def fill_agent_defaults(bot: Bot, spec: dict | None = None) -> None:
@@ -126,6 +140,8 @@ def fill_agent_defaults(bot: Bot, spec: dict | None = None) -> None:
         bot.month_days = PERIOD_DAYS["month"]
     if not bot.year_days:
         bot.year_days = PERIOD_DAYS["year"]
+    if not bot.target:
+        bot.target = "no_website" if bot.key == "web_development" else "all"
 
 
 def trial_hours_for(bot: Bot) -> int:
@@ -169,6 +185,7 @@ def bot_json(bot: Bot) -> dict:
             "schedule_time": bot.schedule_time or "09:00",
             "leads_per_run": int(bot.leads_per_run or DEFAULT_LEADS_PER_RUN),
             "min_score": int(bot.min_score if bot.min_score is not None else DEFAULT_MIN_SCORE),
+            "target": bot.target or "all",
         },
         "plan": {"trial_hours": trial_hours_for(bot),
                  "month_days": period_days(bot, "month"), "year_days": period_days(bot, "year"),

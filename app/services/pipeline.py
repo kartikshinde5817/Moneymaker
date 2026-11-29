@@ -57,6 +57,11 @@ PIPELINE_STAGES = [
 ]
 STAGE_KEYS = [s[0] for s in PIPELINE_STAGES]
 
+# Someone asking for a website project: wanted whatever their current site is like.
+PROJECT_SIGNALS = {"explicit_request", "public_post", "tender_match", "hiring_for_skill"}
+# What makes a business a prospect for the website bot in "no website" mode.
+NO_SITE_NEEDS = PROJECT_SIGNALS | {"no_website", "parked_domain", "placeholder_site"}
+
 
 class StageTracker:
     """Live per-node state for the workflow canvas.
@@ -236,6 +241,10 @@ def run_campaign(db: Session, campaign: Campaign, *, trigger: str = "manual") ->
     db.commit()
     emit = RunLogger(run, db)
     track = StageTracker(run, db)
+    # Who this bot goes after (set by the admin on the bot).
+    from app.models import Bot
+    bot = db.execute(select(Bot).where(Bot.key == campaign.service_category)).scalar_one_or_none()
+    campaign._target = (bot.target if bot is not None and bot.target else "all")
 
     stats = {
         "found": 0, "new_companies": 0, "duplicates": 0, "audited": 0,
@@ -395,6 +404,34 @@ def _process_prospect(db: Session, campaign: Campaign, prospect, emit, stats, tr
     track.done("resolution", passed=1,
                detail=f"{company.name} ({'new' if created else 'merged'})")
 
+    # "No website" is only true if we really can't find one. Directory listings
+    # often just leave the field empty, so check the usual addresses first and
+    # never tell a business it has no site when it does.
+    if company.website and any(s.signal_type == "no_website" for s in prospect.signals):
+        # We already know this business's site (from an earlier find), so "no website" is false.
+        prospect.signals = [s for s in prospect.signals if s.signal_type != "no_website"]
+        prospect.extra["has_website"] = True
+    if (any(s.signal_type == "no_website" for s in prospect.signals) and not company.website
+            and settings.find_websites):
+        found = website_finder.find_website(company.name, prospect.country)
+        prospect.extra["site_checked"] = True
+        if found:
+            prospect.signals = [s for s in prospect.signals if s.signal_type != "no_website"]
+            prospect.extra["has_website"] = True
+            company.website = found
+            company.primary_domain = registrable_domain(found)
+            emit(f"    {company.name} does have a website ({company.primary_domain}) - not a no-website lead")
+
+    # The website bot can be set to go only after businesses with no website,
+    # and people asking for a website project. Anyone with a working site and
+    # no stated need is not a prospect, so stop before spending time on them.
+    no_site_only = campaign.service_category == "web_development" and getattr(campaign, "_target", "all") == "no_website"
+    asks = any(s.signal_type in PROJECT_SIGNALS for s in prospect.signals)
+    if no_site_only and not asks and prospect.extra.get("has_website") and not company.website:
+        emit(f"  - {company.name}: already has a website - skipped")
+        track.drop("resolution", f"{company.name} already has a website")
+        return
+
     src = get_or_create_source(db, prospect.source_kind, prospect.source_url, excerpt=prospect.excerpt)
     if prospect.signals:
         made = store_raw_signals(db, company, prospect.signals, prospect.source_kind)
@@ -433,7 +470,7 @@ def _process_prospect(db: Session, campaign: Campaign, prospect, emit, stats, tr
     # (job ads, tenders, registers). Look for its own site, so the audit can run
     # and an email address can be found. Capped per run to keep runs quick.
     if (not company.website and not contact and prospect.signals and settings.find_websites
-            and stats.get("site_lookups", 0) < 30):
+            and not prospect.extra.get("site_checked") and stats.get("site_lookups", 0) < 30):
         stats["site_lookups"] = stats.get("site_lookups", 0) + 1
         track.start("research", f"looking for {company.name}'s website")
         found = website_finder.find_website(company.name, prospect.country)
@@ -491,6 +528,15 @@ def _process_prospect(db: Session, campaign: Campaign, prospect, emit, stats, tr
             db.delete(company)  # cascades to its signals and audits
             stats["new_companies"] -= 1
             stats["discarded_no_contact"] = stats.get("discarded_no_contact", 0) + 1
+        return
+    brand_new = not company.website and any(s.signal_type == "recently_incorporated" for s in signals)
+    # A "no website" note from an older listing does not count once a site is known.
+    needs = {s.signal_type for s in signals} - ({"no_website"} if company.website else set())
+    if no_site_only and not brand_new and not (needs & NO_SITE_NEEDS):
+        emit(f"  - {company.name}: already has a working website - skipped")
+        track.drop("signals", f"{company.name} already has a working website")
+        if created and not existing:
+            stats["skipped_has_website"] = stats.get("skipped_has_website", 0) + 1
         return
     track.done("signals", passed=len(signals),
                detail=f"{len(signals)} signals for {company.name}")
@@ -566,8 +612,19 @@ def _process_prospect(db: Session, campaign: Campaign, prospect, emit, stats, tr
     if not contact or not contact.email:
         lead.stage = "scored"
         lead.status = "no_contact"
-        emit(f"    no email address — kept as a lead, nothing to send")
-        track.drop("personalize", f"{company.name}: no email address on file")
+        # Businesses with no website rarely publish an email, but most list a
+        # phone number: prepare a WhatsApp message instead (sent by a person).
+        sender = mailer.sender_profile(db, campaign.owner_id)
+        wa = whatsapp.queue(db, lead, company, signals, sender) if (settings.whatsapp_enabled and company.phone) else None
+        if wa:
+            lead.status = "whatsapp_ready"
+            stats["whatsapp_queued"] = stats.get("whatsapp_queued", 0) + 1
+            emit(f"    no email address — WhatsApp message prepared for {wa.phone_e164}")
+            track.start("outbox", company.name)
+            track.done("outbox", passed=1, detail=f"{company.name}: WhatsApp message ready")
+        else:
+            emit(f"    no email address — kept as a lead, nothing to send")
+            track.drop("personalize", f"{company.name}: no email address on file")
         return
     if company.email_policy != ALLOWED:
         lead.status = "manual_outreach"

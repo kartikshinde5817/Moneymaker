@@ -1184,6 +1184,13 @@ def read_settings(me: Me = Depends(admin_only)):
     }
 
 
+@router.post("/leads/clear")
+def clear_all_leads(me: Me = Depends(current_user), db: Session = Depends(get_db)):
+    """Start fresh: delete every lead of this account, with its messages."""
+    from app.services import workspace
+    return {"ok": True, **workspace.clear_leads(db, me.id)}
+
+
 @router.delete("/leads/purge-evidenceless")
 def purge_evidenceless(me: Me = Depends(current_user), db: Session = Depends(get_db)):
     """Delete this user's leads whose company has no evidence on file.

@@ -165,3 +165,38 @@ def delete_account(db: Session, user: User) -> dict:
     db.commit()
     auth._forget_sessions()  # the 60 s session cache must not keep them signed in
     return gone
+
+
+def clear_leads(db: Session, owner_id: int) -> dict:
+    """Delete every lead this account has, with its drafts, queued and sent mail
+    and WhatsApp messages. Agents, settings and plans stay.
+
+    Anyone already emailed is added to the account's do-not-contact list first,
+    so clearing leads can never lead to emailing the same person twice.
+    """
+    sent = db.execute(select(EmailMessage.to_email).where(
+        EmailMessage.owner_id == owner_id, EmailMessage.status.in_(("sent", "sending")))).scalars().all()
+    have = {s.value for s in db.execute(select(Suppression).where(
+        Suppression.owner_id == owner_id, Suppression.scope == "email")).scalars()}
+    protected = 0
+    for addr in {a.strip().lower() for a in sent if a}:
+        if addr not in have:
+            db.add(Suppression(owner_id=owner_id, scope="email", value=addr,
+                               reason="already contacted (leads cleared)"))
+            protected += 1
+    db.flush()
+    lead_ids = select(Lead.id).where(Lead.owner_id == owner_id)
+    gone = {
+        "leads": db.execute(select(func.count()).select_from(Lead).where(Lead.owner_id == owner_id)).scalar_one(),
+        "emails": db.execute(select(func.count()).select_from(EmailMessage)
+                             .where(EmailMessage.owner_id == owner_id)).scalar_one(),
+        "whatsapp": db.execute(select(func.count()).select_from(WhatsAppMessage)
+                               .where(WhatsAppMessage.owner_id == owner_id)).scalar_one(),
+    }
+    db.execute(delete(AIAnalysis).where(AIAnalysis.lead_id.in_(lead_ids)))
+    for model in (EmailMessage, WhatsAppMessage):
+        db.execute(delete(model).where(model.lead_id.in_(lead_ids)))
+        db.execute(delete(model).where(model.owner_id == owner_id))
+    db.execute(delete(Lead).where(Lead.owner_id == owner_id))
+    db.commit()
+    return {**gone, "protected": protected}

@@ -351,34 +351,34 @@ Cite the signal_id values you used in cited_signal_ids."""
 # What we observed, in our own voice. {name} business, {domain} their site.
 OPENERS = {
     "no_website": ["I was looking for {name} online and couldn't find a website for the business.",
-                   "I tried to find {name}'s website and couldn't find one."],
+                   "I tried to find {name_s} website and couldn't find one."],
     "parked_domain": ["I noticed {domain} is registered to {name} but still shows a holding page.",
                       "I visited {domain} and it's still showing a parked holding page."],
-    "placeholder_site": ["I had a look at {name}'s website and it's still a placeholder page.",
-                         "I visited {name}'s site and it only shows a \"coming soon\" style page."],
-    "not_mobile_friendly": ["I opened {name}'s website on my phone and it doesn't adjust to the smaller screen.",
+    "placeholder_site": ["I had a look at {name_s} website and it's still a placeholder page.",
+                         "I visited {name_s} site and it only shows a \"coming soon\" style page."],
+    "not_mobile_friendly": ["I opened {name_s} website on my phone and it doesn't adjust to the smaller screen.",
                             "I had a look at {domain} on my phone and the page doesn't resize, so it's hard to read."],
     "no_ssl": ["When I opened {domain}, my browser flagged it as \"Not secure\" because it isn't on HTTPS.",
-               "I visited {name}'s website and the browser showed a \"Not secure\" warning."],
-    "outdated_tech": ["I had a look at {name}'s website and it's built on some fairly dated code.",
+               "I visited {name_s} website and the browser showed a \"Not secure\" warning."],
+    "outdated_tech": ["I had a look at {name_s} website and it's built on some fairly dated code.",
                       "I noticed {domain} runs on older web technology."],
-    "stale_content": ["I had a look at {name}'s website and the footer still shows an older year.",
+    "stale_content": ["I had a look at {name_s} website and the footer still shows an older year.",
                       "I noticed the copyright date on {domain} hasn't been updated for a while."],
-    "missing_booking": ["I had a look at {name}'s website and couldn't find a way to book or order online.",
+    "missing_booking": ["I had a look at {name_s} website and couldn't find a way to book or order online.",
                         "I was on {domain} and noticed there's no way to book or order online."],
-    "missing_ecommerce": ["I had a look at {name}'s website and noticed there's no online shop.",
+    "missing_ecommerce": ["I had a look at {name_s} website and noticed there's no online shop.",
                           "I noticed {domain} shows your products but there's no way to buy them online."],
     "slow_site": ["I opened {domain} and it was slow to load.",
-                  "I had a look at {name}'s website and it took a while to start loading."],
-    "weak_contact_route": ["I had a look at {name}'s website and couldn't find a contact form.",
+                  "I had a look at {name_s} website and it took a while to start loading."],
+    "weak_contact_route": ["I had a look at {name_s} website and couldn't find a contact form.",
                            "I noticed {domain} has no contact form, only an address or number."],
-    "no_analytics": ["I had a look at {name}'s website and couldn't find any analytics set up on it.",
+    "no_analytics": ["I had a look at {name_s} website and couldn't find any analytics set up on it.",
                      "I noticed {domain} doesn't seem to have any visitor analytics installed."],
-    "no_social_profiles": ["I had a look at {name}'s website and it doesn't link to any social media profiles.",
-                           "I noticed {domain} doesn't link to {name}'s social pages."],
+    "no_social_profiles": ["I had a look at {name_s} website and it doesn't link to any social media profiles.",
+                           "I noticed {domain} doesn't link to {name_s} social pages."],
     "missing_meta_description": ["I searched for {name} and the website has no description set for search results.",
                                  "I noticed {domain} has no search-result description, so Google picks random text."],
-    "weak_page_title": ["I had a look at {name}'s website and the page title doesn't say what the business does.",
+    "weak_page_title": ["I had a look at {name_s} website and the page title doesn't say what the business does.",
                         "I noticed the title of {domain} doesn't describe the business, which is what shows in Google."],
     "recently_incorporated": ["Congratulations on setting up {name}.",
                               "I saw {name} was registered recently - congratulations."],
@@ -427,7 +427,7 @@ WINS = [
     (r"salon|spa|beauty|barber|hair|nail|massage", "bookings"),
     (r"hotel|guest|b&b|bnb|inn|lodge|resort", "direct bookings"),
     (r"shop|store|boutique|retail|florist|gift", "sales"),
-    (r"plumb|electric|build|roof|construct|joiner|carpent|clean|garage|repair|landscap|decorat", "quote requests"),
+    (r"plumb|electric|build|roof|construct|joiner|carpent|clean|garage|repair|landscap|decorat|til|plaster|bathroom|kitchen|handyman|locksmith|removal|mechanic|garden", "quote requests"),
     (r"law|solicitor|legal|account|tax|consult|insur|financ", "new client enquiries"),
     (r"gym|fitness|yoga|pilates|dance|martial|studio", "class sign-ups"),
     (r"estate agent|real estate|property|letting|realtor", "valuation requests"),
@@ -440,9 +440,9 @@ OFFERS = {
     "web_development": ["I could send you a short list of the 3 changes I'd make first - free, no strings.",
                         "Happy to send over a quick before-and-after idea of how the homepage could look - free."],
     "digital_marketing": ["I could send you a free 5-point check of how {name} shows up on Google, with the quick fixes.",
-                          "Happy to put together a short list of quick wins for {name}'s online visibility - free."],
-    "ai_agent": ["I could put together a 2-minute demo of an assistant answering the questions {name}'s customers ask most - free.",
-                 "Happy to send a short example of how an AI assistant could handle {name}'s routine enquiries."],
+                          "Happy to put together a short list of quick wins for {name_s} online visibility - free."],
+    "ai_agent": ["I could put together a 2-minute demo of an assistant answering the questions {name_s} customers ask most - free.",
+                 "Happy to send a short example of how an AI assistant could handle {name_s} routine enquiries."],
     "ai_automation": ["I could send you two or three tasks we'd automate first, with the time each would save.",
                       "Happy to sketch out which routine work at {name} could run on its own - free."],
     "computer_vision": ["I could send a one-page outline of how it would work with the cameras you already have - free.",
@@ -450,8 +450,11 @@ OFFERS = {
 }
 # When there is no site yet, "changes I'd make" makes no sense: offer a plan instead.
 NEW_SITE_OFFERS = ["I could send you a free one-page plan of what a simple site for {name} would include, and what it would cost.",
-                   "Happy to send over a quick sketch of what {name}'s homepage could look like - free, no strings."]
+                   "Happy to send over a quick sketch of what {name_s} homepage could look like - free, no strings."]
 NEW_SITE_SIGNALS = {"no_website", "parked_domain", "placeholder_site", "recently_incorporated"}
+# They asked for a project: answer the request, don't critique a site.
+PROJECT_OFFERS = ["Happy to send a short outline of how we'd approach it, with a rough timeline and price.",
+                  "I could send over a one-page proposal with how we'd do it, the timeline and the cost."]
 WHAT_WE_DO = {
     "web_development": "{ours} builds fast, mobile-friendly websites that are easy to update",
     "digital_marketing": "{ours} helps businesses get found and chosen online - SEO, social and ads, set up so you can see what's working",
@@ -466,22 +469,22 @@ OPT_OUTS = ["If it's not for you, just reply \"no\" and I won't email again.",
 
 SUBJECTS = {
     "no_website": ["A website for {name}", "{name} online", "Quick question about {name}"],
-    "parked_domain": ["{domain}", "{name}'s website", "Your holding page"],
-    "placeholder_site": ["{name}'s website", "Your coming-soon page", "Quick question about {name}"],
-    "not_mobile_friendly": ["{name}'s website on mobile", "Your site on phones", "Quick note about {domain}"],
-    "no_ssl": ["\"Not secure\" on {domain}", "Quick fix for {name}'s website", "Your website warning"],
+    "parked_domain": ["{domain}", "{name_s} website", "Your holding page"],
+    "placeholder_site": ["{name_s} website", "Your coming-soon page", "Quick question about {name}"],
+    "not_mobile_friendly": ["{name_s} website on mobile", "Your site on phones", "Quick note about {domain}"],
+    "no_ssl": ["\"Not secure\" on {domain}", "Quick fix for {name_s} website", "Your website warning"],
     "missing_booking": ["Online bookings for {name}", "Booking on {domain}", "Quick idea for {name}"],
     "missing_ecommerce": ["Selling online at {name}", "An online shop for {name}", "Quick idea for {name}"],
-    "no_analytics": ["Who visits {domain}?", "Quick question about {name}'s site", "{name}'s website traffic"],
+    "no_analytics": ["Who visits {domain}?", "Quick question about {name_s} site", "{name_s} website traffic"],
     "missing_meta_description": ["How {name} looks on Google", "{name} in search results", "Quick Google fix"],
-    "weak_page_title": ["How {name} looks on Google", "Quick fix for {name}'s Google listing", "{name} in search"],
-    "no_social_profiles": ["{name} on social media", "Quick idea for {name}", "{name}'s website"],
+    "weak_page_title": ["How {name} looks on Google", "Quick fix for {name_s} Google listing", "{name} in search"],
+    "no_social_profiles": ["{name} on social media", "Quick idea for {name}", "{name_s} website"],
     "recently_incorporated": ["Congratulations on {name}", "A website for {name}", "Quick idea for {name}"],
 }
 SUBJECT_BY_BOT = {
-    "web_development": ["Quick idea for {name}'s website", "{name}'s website", "A question about {domain}"],
+    "web_development": ["Quick idea for {name_s} website", "{name_s} website", "A question about {domain}"],
     "digital_marketing": ["Quick wins for {name} online", "{name} on Google", "A question about {name}"],
-    "ai_agent": ["An assistant for {name}'s customers", "Quick idea for {name}", "Customer questions at {name}"],
+    "ai_agent": ["An assistant for {name_s} customers", "Quick idea for {name}", "Customer questions at {name}"],
     "ai_automation": ["Saving time at {name}", "Quick idea for {name}", "Routine work at {name}"],
     "computer_vision": ["Safety monitoring at {name}", "Your cameras at {name}", "Quick idea for {name}"],
 }
@@ -501,6 +504,11 @@ def _pick(options: list[str], seed: str, salt: str = "") -> str:
         return ""
     h = int(hashlib.sha256(f"{seed}|{salt}".encode()).hexdigest(), 16)
     return options[h % len(options)]
+
+
+def poss(name: str) -> str:
+    """Possessive that reads right: "Bella's", "Smith Services'"."""
+    return f"{name}'" if name.endswith(("s", "S")) else f"{name}'s"
 
 
 def _short_name(name: str) -> str:
@@ -532,8 +540,8 @@ def _explicit_opener(sig: Signal, name: str, service_category: str) -> str:
                 else f"I saw that {name} is currently hiring in this area.")
     if sig.signal_type == "tender_match":
         title = re.search(r'(?:Tender|notice) "([^"]+)"', quote)
-        return (f"I saw {name}'s published tender, \"{title.group(1)[:90]}\"." if title
-                else f"I saw {name}'s published tender and wanted to get in touch.")
+        return (f"I saw {poss(name)} published tender, \"{title.group(1)[:90]}\"." if title
+                else f"I saw {poss(name)} published tender and wanted to get in touch.")
     label = SERVICE_LABEL_SHORT.get(service_category, "this")
     return f"I came across a page from {name} that mentions looking for help with {label}."
 
@@ -557,7 +565,7 @@ def template_draft(
         or "your website"
     ours = sender.get("company_name") or "We"
     website = (sender.get("company_website") or "").strip()
-    fmt = {"name": name, "domain": domain}
+    fmt = {"name": name, "domain": domain, "name_s": poss(name)}
 
     ranked = sorted(signals, key=lambda s: PRIORITY.index(s.signal_type) if s.signal_type in PRIORITY else 99)
     main = ranked[0] if ranked else None
@@ -581,6 +589,8 @@ def template_draft(
     offers = OFFERS.get(service_category, ["Happy to share a couple of ideas for {name} - free."])
     if service_category == "web_development" and main is not None and main.signal_type in NEW_SITE_SIGNALS:
         offers = NEW_SITE_OFFERS
+    if main is not None and main.signal_type in ("tender_match", "explicit_request", "public_post"):
+        offers = PROJECT_OFFERS
     offer = _pick(offers, seed, "offer").format(**fmt)
     ask = _pick(ASKS, seed, "ask")
     paragraphs = [
