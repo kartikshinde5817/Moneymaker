@@ -648,6 +648,19 @@ def _one(db: Session, pid: str) -> dict:
 @router.post("/platforms/add")
 def add_platform(payload: AddPlatformIn, db: Session = Depends(get_db)):
     """Name + key is all it takes: the rest comes from the ready-made setup."""
+    built = plat.find_builtin(payload.name)
+    if built is not None:  # a platform the app already ships with: just connect its key
+        if len(built["fields"]) > 1:
+            raise HTTPException(400, f"{built['name']} needs {len(built['fields'])} values "
+                                     f"({', '.join(f[2] for f in built['fields'])}). Use its row below.")
+        plat.set_builtin_keys(db, built["id"], {built["fields"][0][0]: payload.key})
+        db.commit()
+        res = plat.run_check(db, built["id"])
+        if res["ok"]:
+            for src, services in plat.AUTO_USE.get(built["id"], {}).items():
+                plat.attach_to_bots(db, src, services)
+        db.commit()
+        return {"ok": True, "platform": _one(db, built["id"]), "connected": res["ok"]}
     row, error = plat.add_from_catalog(db, payload.name, payload.key)
     if row is None:
         raise HTTPException(404, error)

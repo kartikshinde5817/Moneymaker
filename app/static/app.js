@@ -1968,7 +1968,15 @@ async function addPlatform() {
     toast(r.connected ? `${r.platform.name} connected and given to the bots it suits` : r.platform.message, r.connected ? 'good' : 'bad');
     $('#paName').value = ''; $('#paKey').value = '';
     await refreshMeta(); loadPlatforms();
-  } catch (e) { toast(e.message, 'bad'); }
+  } catch (e) {
+    if (/ready-made setup/i.test(e.message)) {
+      // Not one we know: offer to build it by hand, with the name and key carried over.
+      if (confirm(`${e.message}\n\nSet it up yourself now as a custom scraper? Your name and key are carried over.`)) {
+        window._scrPrefill = { label: name, key };
+        go('scrapers');
+      }
+    } else toast(e.message, 'bad');
+  }
   b.disabled = false; b.textContent = 'Connect';
 }
 

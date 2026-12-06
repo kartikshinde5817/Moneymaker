@@ -777,6 +777,7 @@ VIEWS.scrapers = async function () {
   if (!isAdmin()) return go('dashboard');
   _scr.meta = await api('/api/admin/scrapers');
   _scr.list = _scr.meta.scrapers;
+  if (window._scrPrefill) setTimeout(() => openScraper(), 150);
   const botName_ = k => (_scr.meta.bots.find(b => b.key === k) || {}).name || k;
   $('#view').innerHTML = `
     <div class="head"><div><h2>Scrapers</h2>
@@ -810,6 +811,8 @@ function openScraper(id) {
   const inp = (cls, label, val, ph = '', hint = '') => `<div class="inp"><label>${label}</label>
     <input class="${cls}" value="${esc(val || '')}" placeholder="${esc(ph)}">${hint ? `<span class="fine">${hint}</span>` : ''}</div>`;
   const kind = r ? r.kind : 'json';
+  const pre = !r && window._scrPrefill ? window._scrPrefill : null;
+  window._scrPrefill = null;
   d.innerHTML = `
     <div class="ce-head"><span class="ce-ico">${svgIcon(NODE_ICONS.search, 20)}</span>
       <div style="min-width:0"><span class="ce-kicker">${r ? 'Edit scraper' : 'New scraper'}</span><h2>${esc(r ? r.label : 'Add a lead scraper')}</h2></div>
@@ -817,7 +820,7 @@ function openScraper(id) {
 
     <div class="ce-sec"><h4><span>1</span>Where to get the data</h4>
       <div class="grid2">
-        ${inp('s_label', 'Name', r && r.label, 'e.g. Remote job board')}
+        ${inp('s_label', 'Name', (r && r.label) || (pre && pre.label), 'e.g. Remote job board')}
         <div class="inp"><label>Type</label><select class="s_kind">${Object.entries(m.kinds).map(([k, l]) =>
           `<option value="${k}" ${k === kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       </div>
@@ -826,7 +829,7 @@ function openScraper(id) {
       <div class="grid2">
         ${inp('s_auth_header', 'API key header <span class="opt">optional</span>', c.auth_header, 'e.g. X-API-KEY or Authorization')}
         <div class="inp"><label>API key value <span class="opt">optional</span></label>
-          <input class="s_auth_value" type="password" autocomplete="new-password" placeholder="${r && r.has_secret ? '•••••• saved — leave blank to keep' : ''}">
+          <input class="s_auth_value" type="password" autocomplete="new-password" value="${esc(pre ? pre.key : '')}" placeholder="${r && r.has_secret ? '•••••• saved — leave blank to keep' : ''}">
           <span class="fine">Stored encrypted. Never shown again.</span></div>
       </div>
     </div>

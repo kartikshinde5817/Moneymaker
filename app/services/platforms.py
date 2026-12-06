@@ -113,6 +113,17 @@ CATALOG = {
 }
 
 
+_BUILTIN_ALIASES = {"serper": "serper", "serper.dev": "serper", "brave": "brave", "brave search": "brave",
+                    "brave api": "brave", "adzuna": "adzuna", "companies house": "companies_house",
+                    "uk companies house": "companies_house", "sam.gov": "sam_gov", "sam gov": "sam_gov", "sam": "sam_gov"}
+
+
+def find_builtin(name: str) -> dict | None:
+    n = re.sub(r"[^a-z0-9. ]", "", (name or "").lower()).strip()
+    pid = _BUILTIN_ALIASES.get(n)
+    return _builtin(pid) if pid else None
+
+
 def find_template(name: str) -> tuple[str, dict] | None:
     n = re.sub(r"[^a-z0-9. ]", "", (name or "").lower()).strip()
     for tid, t in CATALOG.items():
