@@ -1912,6 +1912,13 @@ async function loadPlatforms(fresh) {
         For other services use <a href="#scrapers">Scrapers</a>.`;
     }
     paintPlatforms();
+    // A key that was saved (here or on the server) but never tested: test it now,
+    // once, so the list says Connected or why not instead of "Not checked yet".
+    const todo = _plats.filter(p => p.state === 'unchecked' && p.fields.length);
+    for (const p of todo) {
+      try { await post(`/api/admin/platforms/${encodeURIComponent(p.id)}/check`); } catch (e) { /* shown on next load */ }
+    }
+    if (todo.length) { const again = await api('/api/admin/platforms'); _plats = again.platforms; paintPlatforms(); }
   } catch (e) { box.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
 }
 
