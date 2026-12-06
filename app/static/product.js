@@ -993,7 +993,7 @@ function mailCard(m, onlyIfProblem = false) {
   return `<div class="card mailcard" id="mailCard">
     ${cardHead('M3 8l9 6 9-6M3 8v9a1 1 0 001 1h16a1 1 0 001-1V8l-9-6-9 6z', 'Account emails',
       'Sign-up confirmations and password resets, sent from the server\'s own mailbox')}
-    ${row(m.ready, m.ready ? `Sending from <b>${esc(m.from)}</b> through ${esc(m.host)}`
+    ${row(m.ready, m.ready ? `Sending from <b>${esc(m.from)}</b> ${m.provider === 'smtp' ? 'through ' + esc(m.host) : 'through the ' + esc(m.provider === 'brevo' ? 'Brevo' : 'Resend') + ' email service (HTTPS)'}`
       : 'Not set up. On the server set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>SMTP_USE_SSL</code> and <code>SENDER_EMAIL</code>. Until then new accounts are accepted without confirming their email.')}
     ${row(!m.base_url_local, m.base_url_local
       ? `<code>PUBLIC_BASE_URL</code> is <b>${esc(m.base_url)}</b>, so the links in emails would point to nowhere. Set it to your live address.`

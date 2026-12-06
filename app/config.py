@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     adzuna_app_key: str = ""
     serper_api_key: str = ""
     brave_api_key: str = ""
+    # Account emails over HTTPS instead of SMTP: works on hosts that block SMTP
+    # (Render's free plan). Set one of these; Brevo is the simplest.
+    brevo_api_key: str = ""
+    resend_api_key: str = ""
     yelp_api_key: str = ""
     sam_gov_api_key: str = ""
     github_token: str = ""

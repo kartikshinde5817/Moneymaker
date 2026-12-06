@@ -40,8 +40,51 @@ def sender_address() -> str:
     return (settings.sender_email or settings.smtp_user or "").strip()
 
 
+def provider() -> str:
+    """How account emails are sent: an HTTPS email API when a key is set (it works on
+    hosts that block SMTP), otherwise the server's SMTP mailbox."""
+    if settings.brevo_api_key:
+        return "brevo"
+    if settings.resend_api_key:
+        return "resend"
+    return "smtp" if settings.smtp_host else ""
+
+
 def ready() -> bool:
-    return bool(settings.smtp_host and sender_address())
+    return bool(provider() and sender_address())
+
+
+def _deliver_api(to: str, subject: str, text: str, html: str | None, reply_to: str | None) -> str | None:
+    """Send through Brevo or Resend over HTTPS (port 443, never blocked)."""
+    import httpx
+
+    sender, name, which = sender_address(), settings.platform_name, provider()
+    try:
+        if which == "brevo":
+            body = {"sender": {"name": name, "email": sender}, "to": [{"email": to}], "subject": subject,
+                    "textContent": text, **({"htmlContent": html} if html else {}),
+                    **({"replyTo": {"email": reply_to}} if reply_to else {})}
+            r = httpx.post("https://api.brevo.com/v3/smtp/email", json=body, timeout=30,
+                           headers={"api-key": settings.brevo_api_key, "accept": "application/json"})
+        else:
+            body = {"from": f"{name} <{sender}>", "to": [to], "subject": subject, "text": text,
+                    **({"html": html} if html else {}), **({"reply_to": reply_to} if reply_to else {})}
+            r = httpx.post("https://api.resend.com/emails", json=body, timeout=30,
+                           headers={"Authorization": f"Bearer {settings.resend_api_key}"})
+    except httpx.HTTPError as exc:
+        return f"Could not reach {which.title()} ({type(exc).__name__}). Check the server's internet access."
+    if r.status_code in (200, 201, 202):
+        log.info("platform email sent via %s to %s: %s", which, to, subject)
+        return None
+    try:
+        detail = (r.json().get("message") or r.text)[:200]
+    except ValueError:
+        detail = r.text[:200]
+    if r.status_code in (401, 403):
+        return f"{which.title()} rejected the API key ({detail})."
+    if r.status_code in (400, 422) and "sender" in detail.lower():
+        return f"{which.title()} does not accept {sender} as a sender yet: verify it in {which.title()} first ({detail})."
+    return f"{which.title()} refused the message (HTTP {r.status_code}): {detail}"
 
 
 def verification_enforced() -> bool:
@@ -57,6 +100,8 @@ def _send(to: str, subject: str, text: str, html: str | None, reply_to: str | No
 
 def _deliver(to: str, subject: str, text: str, html: str | None, reply_to: str | None) -> str | None:
     """Send one message. Returns None on success, else a short reason in plain words."""
+    if provider() in ("brevo", "resend"):
+        return _deliver_api(to, subject, text, html, reply_to)
     msg = EmailMessage()
     sender = sender_address()
     msg["From"] = f"{settings.platform_name} <{sender}>"
@@ -96,8 +141,9 @@ def _deliver(to: str, subject: str, text: str, html: str | None, reply_to: str |
     except (smtplib.SMTPException, socket.error, OSError, RuntimeError) as exc:
         detail = f"{type(exc).__name__}: {exc}"
         if "unreachable" in detail.lower() or "timed out" in detail.lower() or "refused" in detail.lower():
-            reason = (f"Could not reach {host}:{port} ({detail}). Render's free plan blocks outgoing "
-                      f"email; the paid plan allows it. Also check SMTP_HOST and SMTP_PORT.")
+            reason = (f"Could not reach {host}:{port} ({detail}). This host blocks outgoing email ports "
+                      f"(Render's free plan does). Fix: add a Brevo API key under Settings → Lead platforms → "
+                      f"Brevo (sends over HTTPS, free), or move to a paid plan. Also check SMTP_HOST and SMTP_PORT.")
         else:
             reason = detail
     except Exception as exc:  # noqa: BLE001 - never let a mail problem crash a request

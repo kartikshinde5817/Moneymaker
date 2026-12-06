@@ -1941,8 +1941,8 @@ function paintPlatforms() {
       <div class="plat-msg ${p.state}">${esc(p.message || '')}${p.checked_at ? ` <span class="muted">· checked ${esc(fmtTime(p.checked_at))}</span>` : ''}</div>
       ${keyed ? `<div class="plat-key">${inputs}<button class="btn sm primary" onclick="connectPlatform('${esc(p.id)}', this)">${p.state === 'not_connected' ? 'Connect' : 'Save key'}</button>
         ${p.signup && p.state === 'not_connected' ? `<a class="btn sm ghost" href="${esc(p.signup)}" target="_blank" rel="noopener noreferrer">Get a key ↗</a>` : ''}</div>` : ''}
-      <div class="plat-use"><span class="muted">Finds leads through:</span> ${p.sources.map(x => `<span class="tag">${esc(x.label)}</span>`).join(' ')}
-        <span class="muted" style="margin-left:6px">Used by:</span> ${p.bots.length ? p.bots.map(k => `<span class="tag">${esc(botN(k))}</span>`).join(' ') : '<span class="muted">no bot yet — pick under Bots &amp; pricing</span>'}</div>
+      ${!p.sources.length ? '' : `<div class="plat-use"><span class="muted">Finds leads through:</span> ${p.sources.map(x => `<span class="tag">${esc(x.label)}</span>`).join(' ')}
+        <span class="muted" style="margin-left:6px">Used by:</span> ${p.bots.length ? p.bots.map(k => `<span class="tag">${esc(botN(k))}</span>`).join(' ') : '<span class="muted">no bot yet — pick under Bots &amp; pricing</span>'}</div>`}
     </div>`;
   }).join('');
 }

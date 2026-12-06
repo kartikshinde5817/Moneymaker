@@ -50,6 +50,12 @@ BUILTIN = [
      "about": "Job ads. A business hiring for the skill you sell has the problem and the budget.",
      "sources": ["adzuna"],
      "fields": [("ADZUNA_APP_ID", "adzuna_app_id", "App ID"), ("ADZUNA_APP_KEY", "adzuna_app_key", "App key")]},
+    {"id": "brevo", "name": "Brevo (account emails)", "signup": "https://app.brevo.com/settings/keys/api",
+     "about": "Sends sign-up confirmations and password resets over HTTPS, so they arrive even where the host blocks email ports (Render's free plan). Free: 300 emails a day. Verify your sender address in Brevo first.",
+     "sources": [], "fields": [("BREVO_API_KEY", "brevo_api_key", "API key")]},
+    {"id": "resend", "name": "Resend (account emails)", "signup": "https://resend.com/api-keys",
+     "about": "The same job as Brevo: account emails over HTTPS. Needs your sending domain verified in Resend.",
+     "sources": [], "fields": [("RESEND_API_KEY", "resend_api_key", "API key")]},
     {"id": "companies_house", "name": "UK Companies House", "signup": "https://developer.company-information.service.gov.uk",
      "about": "Brand-new UK companies, which often have no website yet.",
      "sources": ["companies_house"], "fields": [("COMPANIES_HOUSE_KEY", "companies_house_key", "API key")]},
@@ -113,7 +119,7 @@ CATALOG = {
 }
 
 
-_BUILTIN_ALIASES = {"serper": "serper", "serper.dev": "serper", "brave": "brave", "brave search": "brave",
+_BUILTIN_ALIASES = {"brevo": "brevo", "sendinblue": "brevo", "resend": "resend", "serper": "serper", "serper.dev": "serper", "brave": "brave", "brave search": "brave",
                     "brave api": "brave", "adzuna": "adzuna", "companies house": "companies_house",
                     "uk companies house": "companies_house", "sam.gov": "sam_gov", "sam gov": "sam_gov", "sam": "sam_gov"}
 
@@ -219,6 +225,14 @@ def check_builtin(pid: str) -> tuple[bool, str]:
                 return False, "Needs both the App ID and the App key."
             r = _get("https://api.adzuna.com/v1/api/jobs/gb/search/1",
                      params={"app_id": s.adzuna_app_id, "app_key": s.adzuna_app_key, "results_per_page": 1, "what": "test"})
+        elif pid == "brevo":
+            if not s.brevo_api_key:
+                return False, "No key yet."
+            r = _get("https://api.brevo.com/v3/account", headers={"api-key": s.brevo_api_key, "accept": "application/json"})
+        elif pid == "resend":
+            if not s.resend_api_key:
+                return False, "No key yet."
+            r = _get("https://api.resend.com/domains", headers={"Authorization": f"Bearer {s.resend_api_key}"})
         elif pid == "companies_house":
             if not s.companies_house_key:
                 return False, "No key yet."
