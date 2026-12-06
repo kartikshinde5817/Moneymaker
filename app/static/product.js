@@ -998,6 +998,8 @@ function mailCard(m, onlyIfProblem = false) {
     ${last.ok === null || last.ok === undefined ? '' : row(last.ok, last.ok
       ? `Last email went out ${esc(fmtTime(last.at))} to ${esc(last.to)}.`
       : `Last attempt failed (${esc(fmtTime(last.at))}): ${esc(last.error)}`)}
+    ${(m.recent || []).length ? `<div class="mlog"><b>Recent emails</b>${m.recent.map(x => `<div class="${x.ok === false ? 'bad' : x.ok ? 'ok' : ''}">
+      <span>${esc(fmtTime(x.at))}</span>${esc(x.text)}</div>`).join('')}</div>` : ''}
     <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       <input id="mailTo" type="email" placeholder="your@email.com" value="${esc((META.user || {}).email || '')}" style="flex:1;min-width:220px;max-width:340px">
       <button class="btn primary" id="mailTest" onclick="sendTestEmail()">Send a test email</button>

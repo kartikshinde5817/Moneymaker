@@ -186,6 +186,11 @@ def forgot_password(payload: ForgotIn, request: Request, db: Session = Depends(g
     if user is not None and user.role == "customer" and user.status == "active":
         account_mail.send_password_reset(db, user)
         db.commit()
+    else:  # only the admin can see this, in Settings -> Account emails
+        why = ("no account with this address" if user is None else
+               "this is the admin account (its password is set in the server environment)"
+               if user.role != "customer" else "the account is blocked")
+        platform_mail.note(f"Password reset asked for {email}: nothing sent, {why}.", None)
     return {"ok": True, "message": "If that address has an account, a reset link is on its way."}
 
 

@@ -22,8 +22,18 @@ log = logging.getLogger(__name__)
 last_result: dict = {"ok": None, "error": None, "at": None, "to": None}
 
 
-def _record(to: str, error: str | None) -> None:
+# The last few things that happened, newest first, for the admin panel.
+recent: list[dict] = []
+
+
+def note(text: str, ok: bool | None = None) -> None:
+    recent.insert(0, {"at": utcnow().isoformat(), "text": text, "ok": ok})
+    del recent[15:]
+
+
+def _record(to: str, error: str | None, subject: str = "") -> None:
     last_result.update(ok=error is None, error=error, at=utcnow().isoformat(), to=to)
+    note(f"{subject or 'Email'} to {to}: " + ("sent" if error is None else f"FAILED - {error}"), error is None)
 
 
 def sender_address() -> str:
@@ -41,7 +51,7 @@ def verification_enforced() -> bool:
 
 def _send(to: str, subject: str, text: str, html: str | None, reply_to: str | None) -> bool:
     error = _deliver(to, subject, text, html, reply_to)
-    _record(to, error)
+    _record(to, error, subject)
     return error is None
 
 
@@ -101,7 +111,7 @@ def send_checked(to: str, subject: str, text: str, html: str | None = None) -> s
     if not ready():
         return "Mail is not set up: SMTP_HOST and SENDER_EMAIL (or SMTP_USER) are missing on the server."
     error = _deliver(to, subject, text, html, None)
-    _record(to, error)
+    _record(to, error, subject)
     return error
 
 

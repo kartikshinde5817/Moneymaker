@@ -38,6 +38,7 @@ def _mail_status() -> dict:
     base = settings.public_base_url
     return {"ready": platform_mail.ready(), "from": platform_mail.sender_address(),
             "host": settings.smtp_host, "last": platform_mail.last_result, "base_url": base,
+            "recent": platform_mail.recent[:8],
             "base_url_local": any(h in base for h in ("127.0.0.1", "localhost")),
             "enforced": platform_mail.verification_enforced()}
 
