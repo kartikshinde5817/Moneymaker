@@ -1955,8 +1955,15 @@ async function connectPlatform(id, btn) {
   try {
     const r = await post(`/api/admin/platforms/${encodeURIComponent(id)}/connect`, { values });
     toast(r.connected ? 'Connected' : r.platform.message, r.connected ? 'good' : 'bad');
-    await refreshMeta(); loadPlatforms();
+    await refreshMeta(); loadPlatforms(); refreshMailCard();
   } catch (e) { toast(e.message, 'bad'); btn.disabled = false; btn.textContent = 'Connect'; }
+}
+
+// The Account emails card at the top shows how mail is sent; redraw it after a key changes.
+async function refreshMailCard() {
+  const card = $('#mailCard');
+  if (!card) return;
+  try { card.outerHTML = mailCard(await api('/api/admin/mail-status')); } catch (e) { /* leave as is */ }
 }
 
 async function addPlatform() {
