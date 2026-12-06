@@ -199,7 +199,15 @@ def _get(url: str, **kw) -> httpx.Response:
 
 def _judge(r: httpx.Response, ok_text: str = "Connected.") -> tuple[bool, str]:
     if r.status_code in (401, 403, 422):
-        return False, f"The platform rejected the key (HTTP {r.status_code}). Check you copied it whole."
+        try:
+            said = (r.json().get("message") or "")[:220]
+        except ValueError:
+            said = ""
+        msg = f"The platform rejected the key (HTTP {r.status_code})."
+        if "ip" in said.lower() and "unrecogni" in said.lower():
+            return False, (msg + " Brevo is blocking this server's address: in Brevo open Security → Authorised IPs "
+                           "and switch the blocking off (Render's address changes), then press Check.")
+        return False, msg + (f" The platform says: {said}" if said else " Check you copied it whole.")
     if r.status_code == 429:
         return True, "Connected (rate limit reached right now, the key itself works)."
     if r.status_code != 200:
