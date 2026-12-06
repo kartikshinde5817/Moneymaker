@@ -438,3 +438,182 @@ def payments(status: str = "", db: Session = Depends(get_db)):
         "payment_id": p.provider_payment_id, "error": p.error,
         "created_at": _iso(p.created_at), "paid_at": _iso(p.paid_at),
     } for p, email, name in rows]
+
+
+# --- scrapers the admin builds ------------------------------------------------------
+
+import re as _re
+
+from app.models import CustomSource
+from app.services import tenant as _tenant
+from app.services.discovery import custom as custom_scrapers
+
+
+class ScraperIn(BaseModel):
+    label: str = Field(min_length=2, max_length=120)
+    kind: str
+    url: str = Field(min_length=8, max_length=800)
+    active: bool = True
+    list_path: str = Field("", max_length=200)
+    item_selector: str = Field("", max_length=300)
+    fields: dict[str, str] = {}
+    signal: str = "public_post"
+    evidence: str = Field("", max_length=400)
+    country: str = Field("", max_length=2)
+    countries: list[str] = []
+    services: list[str] = []
+    link_is_website: bool = False
+    filter_keywords: bool = False
+    respect_robots: bool = True
+    auth_header: str = Field("", max_length=60)
+    auth_value: str = Field("", max_length=600)  # blank on edit keeps the saved key
+    about: str = Field("", max_length=400)
+    name_regex: str = Field("", max_length=80)
+    bots: list[str] = []  # bots that should use it
+
+
+def _scraper_json(r: CustomSource) -> dict:
+    c = dict(r.config or {})
+    return {"id": r.id, "key": r.key, "label": r.label, "kind": r.kind, "active": r.active,
+            "config": c, "has_secret": bool(r.secret_enc), "last_test": r.last_test,
+            "created_at": _iso(r.created_at)}
+
+
+def _validate_scraper(p: ScraperIn) -> dict:
+    if p.kind not in custom_scrapers.KINDS:
+        raise HTTPException(400, "Type must be a JSON API, an RSS feed or a web page.")
+    if not _re.match(r"^https?://", p.url.strip(), _re.I):
+        raise HTTPException(400, "The address must start with http:// or https://")
+    if p.kind == "json" and not p.fields.get("name"):
+        raise HTTPException(400, "Say which field holds the business name.")
+    if p.kind == "html" and not (p.item_selector.strip() and p.fields.get("name")):
+        raise HTTPException(400, "A web page needs the CSS selector for one result and for the business name.")
+    if p.name_regex.strip():
+        try:
+            _re.compile(p.name_regex)
+        except _re.error:
+            raise HTTPException(400, "The name pattern is not a valid regular expression.")
+    if p.signal not in custom_scrapers.SIGNALS:
+        raise HTTPException(400, "Choose what kind of evidence this scraper finds.")
+    return {
+        "url": p.url.strip(), "list_path": p.list_path.strip(), "item_selector": p.item_selector.strip(),
+        "fields": {k: v.strip() for k, v in p.fields.items() if v and v.strip()},
+        "signal": p.signal, "evidence": p.evidence.strip(), "country": p.country.strip().upper(),
+        "countries": [c.upper() for c in p.countries], "services": p.services,
+        "link_is_website": p.link_is_website, "filter_keywords": p.filter_keywords,
+        "respect_robots": p.respect_robots, "auth_header": p.auth_header.strip(), "about": p.about.strip(),
+        "name_regex": p.name_regex.strip(),
+    }
+
+
+def _sync_bots(db: Session, key: str, bots: list[str] | None) -> None:
+    """Make exactly these bots use the scraper; agents already running follow."""
+    from app.scheduler import reschedule
+    from app.seed import apply_bot_limits
+
+    if bots is None:
+        return
+    changed = 0
+    for bot in db.execute(select(Bot)).scalars():
+        has = key in (bot.sources or [])
+        want = bot.key in bots
+        if want and not has:
+            bot.sources = [*(bot.sources or []), key]
+        elif has and not want:
+            bot.sources = [s for s in bot.sources if s != key]
+        else:
+            continue
+        for c in db.execute(select(Campaign).where(Campaign.service_category == bot.key)).scalars():
+            changed += apply_bot_limits(c, bot)
+    db.flush()
+    if changed:
+        reschedule()
+
+
+@router.get("/scrapers")
+def list_scrapers(db: Session = Depends(get_db)):
+    bots = db.execute(select(Bot)).scalars().all()
+    rows = db.execute(select(CustomSource).order_by(CustomSource.created_at.desc())).scalars().all()
+    return {"scrapers": [{**_scraper_json(r), "bots": [b.key for b in bots if r.key in (b.sources or [])]} for r in rows],
+            "kinds": custom_scrapers.KINDS,
+            "signals": {k: v[0] for k, v in custom_scrapers.SIGNALS.items()},
+            "bots": [{"key": b.key, "name": b.name} for b in billing.catalog(db, include_inactive=True)]}
+
+
+@router.post("/scrapers")
+def create_scraper(payload: ScraperIn, db: Session = Depends(get_db)):
+    cfg = _validate_scraper(payload)
+    slug = _re.sub(r"[^a-z0-9]+", "_", payload.label.lower()).strip("_")[:30] or "scraper"
+    key, n = f"custom_{slug}", 1
+    while db.execute(select(CustomSource).where(CustomSource.key == key)).scalar_one_or_none():
+        n += 1
+        key = f"custom_{slug}_{n}"
+    row = CustomSource(key=key, label=payload.label.strip(), kind=payload.kind, active=payload.active,
+                       config=cfg, secret_enc=_tenant.encrypt(payload.auth_value) if payload.auth_value else None)
+    db.add(row)
+    db.flush()
+    _sync_bots(db, key, payload.bots)
+    db.commit()
+    custom_scrapers.register_row(row)
+    return {"ok": True, "id": row.id, "key": row.key}
+
+
+@router.put("/scrapers/{scraper_id}")
+def update_scraper(scraper_id: int, payload: ScraperIn, db: Session = Depends(get_db)):
+    row = db.get(CustomSource, scraper_id)
+    if row is None:
+        raise HTTPException(404, "scraper not found")
+    row.label, row.kind, row.active = payload.label.strip(), payload.kind, payload.active
+    row.config = _validate_scraper(payload)
+    if payload.auth_value:
+        row.secret_enc = _tenant.encrypt(payload.auth_value)
+    elif not payload.auth_header:
+        row.secret_enc = None
+    _sync_bots(db, row.key, payload.bots)
+    db.commit()
+    custom_scrapers.register_row(row)
+    return {"ok": True}
+
+
+@router.delete("/scrapers/{scraper_id}")
+def delete_scraper(scraper_id: int, db: Session = Depends(get_db)):
+    row = db.get(CustomSource, scraper_id)
+    if row is None:
+        raise HTTPException(404, "scraper not found")
+    _sync_bots(db, row.key, [])
+    db.delete(row)
+    db.commit()
+    custom_scrapers.unregister(row.key)
+    return {"ok": True}
+
+
+class TestIn(ScraperIn):
+    id: int | None = None
+    keyword: str = Field("", max_length=80)
+    location: str = Field("", max_length=80)
+
+
+@router.post("/scrapers/test")
+def test_scraper(payload: TestIn, db: Session = Depends(get_db)):
+    """Run it once now, without saving, and show what it would bring back."""
+    cfg = _validate_scraper(payload)
+    secret = payload.auth_value
+    if not secret and payload.id:
+        row = db.get(CustomSource, payload.id)
+        secret = _tenant.decrypt(row.secret_enc) if row and row.secret_enc else ""
+    scraper = custom_scrapers.CustomScraper(
+        {"key": "test", "label": payload.label, "kind": payload.kind, "config": cfg, "active": True}, secret)
+    result = scraper.discover(
+        service_category=(payload.services or ["web_development"])[0],
+        keywords=[payload.keyword] if payload.keyword else [], countries=[cfg["country"]] if cfg["country"] else [],
+        locations=[payload.location] if payload.location else [], limit=15)
+    report = {"found": len(result.prospects), "errors": result.errors[:5], "requests": result.queries[:5],
+              "sample": [{"name": p.name, "website": p.website, "email": p.email, "phone": p.phone, "city": p.city,
+                          "evidence": p.signals[0].quote if p.signals else "", "link": p.source_url}
+                         for p in result.prospects[:10]]}
+    if payload.id:
+        row = db.get(CustomSource, payload.id)
+        if row:
+            row.last_test = {"at": utcnow().isoformat(), "found": report["found"], "errors": len(result.errors)}
+            db.commit()
+    return report

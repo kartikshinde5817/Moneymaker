@@ -132,6 +132,8 @@ def available_sources() -> list[dict]:
             "services": getattr(s, "services", []),
             **{"about": "", "quality": "", "env": "", "signup": ""},
             **SOURCE_INFO.get(s.key, {}),
+            "custom": bool(getattr(s, "custom", False)),
+            **({"about": (s.cfg or {}).get("about", ""), "quality": "Custom"} if getattr(s, "custom", False) else {}),
         }
         for s in REGISTRY.values()
     ]

@@ -24,7 +24,7 @@ const SOURCE_LABEL = {
   contracts_finder: 'Contracts Finder', find_a_tender: 'Find a Tender',
   sam_gov: 'SAM.gov', adzuna: 'Adzuna', openstreetmap: 'OpenStreetMap',
   linkedin_search: 'LinkedIn (via search)', serper_places: 'Google Maps (via Serper)',
-  brave_search: 'Brave search', maps: 'Google Maps',
+  brave_search: 'Brave search', maps: 'Google Maps', custom: 'Custom scraper',
 };
 const BUILTIN_SERVICE = { ...SERVICE_LABEL };
 
@@ -138,6 +138,7 @@ const NAV = [
   { group: 'Platform', admin: true },
   { key: 'admin', label: 'Overview', admin: true, icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
   { key: 'customers', label: 'Users', admin: true, icon: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75' },
+  { key: 'scrapers', label: 'Scrapers', admin: true, icon: 'M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8M12 9a3 3 0 100 6 3 3 0 000-6z' },
   { key: 'adminbots', label: 'Bots & pricing', admin: true, icon: 'M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01' },
   { key: 'payments', label: 'Payments', admin: true, icon: 'M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6' },
   { key: 'settings', label: 'Settings', admin: true, icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },

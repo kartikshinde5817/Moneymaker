@@ -767,6 +767,192 @@ async function saveBot(key) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
+/* -------------------------------------------------------- admin: scrapers */
+
+// Add a new lead scraper without code: what to fetch, which part of each result
+// is the business name, website and phone, and which bots should use it.
+let _scr = { list: [], meta: null, draft: null };
+
+VIEWS.scrapers = async function () {
+  if (!isAdmin()) return go('dashboard');
+  _scr.meta = await api('/api/admin/scrapers');
+  _scr.list = _scr.meta.scrapers;
+  const botName_ = k => (_scr.meta.bots.find(b => b.key === k) || {}).name || k;
+  $('#view').innerHTML = `
+    <div class="head"><div><h2>Scrapers</h2>
+      <p>Add a new place to find leads, with no code. Point it at a JSON API, an RSS feed or a web page, say which part is the
+         business name, website and phone, press <b>Test</b> to see what it brings back, then choose which bots use it.</p></div>
+      <button class="btn primary" onclick="openScraper()">${svgIcon(NODE_ICONS.plus)} Add scraper</button></div>
+    ${_scr.list.length ? _scr.list.map(r => `
+      <div class="card scr">
+        <div class="scr-h"><span class="scr-ico">${svgIcon(NODE_ICONS.search, 18)}</span>
+          <div style="flex:1;min-width:0"><b>${esc(r.label)}</b>
+            <small>${esc(_scr.meta.kinds[r.kind] || r.kind)} · <span class="mono">${esc((r.config.url || '').slice(0, 70))}</span></small></div>
+          <span class="pill ${r.active ? 'sent' : 'rejected'}">${r.active ? 'on' : 'off'}</span>
+          <button class="btn sm" onclick="openScraper(${r.id})">Edit</button>
+          <button class="btn sm ghost" onclick="deleteScraper(${r.id})" aria-label="Delete">${svgIcon(NODE_ICONS.trash)}</button></div>
+        <div class="scr-m">
+          <span><b>Used by:</b> ${r.bots.length ? r.bots.map(k => `<span class="tag">${esc(botName_(k))}</span>`).join(' ') : '<span class="muted">no bot yet</span>'}</span>
+          <span><b>Evidence:</b> ${esc(_scr.meta.signals[r.config.signal] || r.config.signal)}</span>
+          ${r.last_test ? `<span><b>Last test:</b> ${r.last_test.found} found${r.last_test.errors ? `, ${r.last_test.errors} errors` : ''} · ${esc(fmtTime(r.last_test.at))}</span>` : ''}
+        </div></div>`).join('')
+      : `<div class="card empty"><h3>No scrapers yet</h3>
+          <p>The built-in platforms are under Settings → Lead platforms. Add your own here.</p>
+          <button class="btn primary" onclick="openScraper()">${svgIcon(NODE_ICONS.plus)} Add your first scraper</button></div>`}`;
+};
+
+function openScraper(id) {
+  const r = id ? _scr.list.find(x => x.id === id) : null;
+  const c = r ? r.config : {};
+  const d = $('#drawer'), m = _scr.meta;
+  d.classList.add('on'); $('#drawerBg').classList.add('on');
+  const f = c.fields || {};
+  const inp = (cls, label, val, ph = '', hint = '') => `<div class="inp"><label>${label}</label>
+    <input class="${cls}" value="${esc(val || '')}" placeholder="${esc(ph)}">${hint ? `<span class="fine">${hint}</span>` : ''}</div>`;
+  const kind = r ? r.kind : 'json';
+  d.innerHTML = `
+    <div class="ce-head"><span class="ce-ico">${svgIcon(NODE_ICONS.search, 20)}</span>
+      <div style="min-width:0"><span class="ce-kicker">${r ? 'Edit scraper' : 'New scraper'}</span><h2>${esc(r ? r.label : 'Add a lead scraper')}</h2></div>
+      <span class="sp"></span><button class="btn ghost" onclick="closeDrawer()">Close</button></div>
+
+    <div class="ce-sec"><h4><span>1</span>Where to get the data</h4>
+      <div class="grid2">
+        ${inp('s_label', 'Name', r && r.label, 'e.g. Remote job board')}
+        <div class="inp"><label>Type</label><select class="s_kind">${Object.entries(m.kinds).map(([k, l]) =>
+          `<option value="${k}" ${k === kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      </div>
+      ${inp('s_url', 'Address (URL)', c.url, 'https://api.example.com/jobs?search={keyword}&city={location}',
+        'You can use <code>{keyword}</code> (the bot\'s search words), <code>{location}</code> (the user\'s cities) and <code>{country}</code>.')}
+      <div class="grid2">
+        ${inp('s_auth_header', 'API key header <span class="opt">optional</span>', c.auth_header, 'e.g. X-API-KEY or Authorization')}
+        <div class="inp"><label>API key value <span class="opt">optional</span></label>
+          <input class="s_auth_value" type="password" autocomplete="new-password" placeholder="${r && r.has_secret ? '•••••• saved — leave blank to keep' : ''}">
+          <span class="fine">Stored encrypted. Never shown again.</span></div>
+      </div>
+    </div>
+
+    <div class="ce-sec"><h4><span>2</span>Which part is which</h4><div id="scrMap"></div></div>
+
+    <div class="ce-sec"><h4><span>3</span>What it proves</h4>
+      <div class="inp"><label>Kind of evidence</label><select class="s_signal">${Object.entries(m.signals).map(([k, l]) =>
+        `<option value="${k}" ${k === (c.signal || 'public_post') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        <span class="fine">"They asked / hiring / tender" lets the email refer to it directly. The others are written as an observation only.</span></div>
+      ${inp('s_evidence', 'Evidence sentence', c.evidence, '{name} is advertising for "{text}".',
+        'Shown beside the lead and quoted by the email. Use {name}, {text}, {url}, {city} or any field name from above.')}
+      <div class="grid2">
+        ${inp('s_country', 'Country of the businesses', c.country, 'GB', 'Two letters. Leave empty to use the user\'s chosen country.')}
+        ${inp('s_about', 'Note for yourself', c.about, 'What this finds')}
+      </div>
+      <label class="ce-sw"><span class="sw"><input type="checkbox" class="s_filter" ${c.filter_keywords ? 'checked' : ''}><i></i></span>
+        Keep only results that mention the bot's keywords</label>
+      <label class="ce-sw"><span class="sw"><input type="checkbox" class="s_link" ${c.link_is_website ? 'checked' : ''}><i></i></span>
+        The link of each result is the business's own website</label>
+      <label class="ce-sw"><span class="sw"><input type="checkbox" class="s_robots" ${c.respect_robots !== false ? 'checked' : ''}><i></i></span>
+        Obey the site's robots.txt (keep this on for web pages)</label>
+    </div>
+
+    <div class="ce-sec"><h4><span>4</span>Which bots use it</h4>
+      <div class="chips" id="scrBots">${m.bots.map(b => chk(b.key, b.name, !!(r && r.bots.includes(b.key)))).join('')}</div>
+      <label class="ce-sw" style="margin-top:12px"><span class="sw"><input type="checkbox" class="s_active" ${!r || r.active ? 'checked' : ''}><i></i></span>
+        Switched on</label>
+    </div>
+
+    <div class="ce-sec"><h4><span>5</span>Try it</h4>
+      <div class="grid2">${inp('s_tkw', 'Test search word', '', 'website', 'Used for {keyword}')}
+        ${inp('s_tloc', 'Test city', '', 'Leeds', 'Used for {location}')}</div>
+      <button class="btn" id="scrTest" onclick="testScraper(${r ? r.id : 'null'})">▶ Test it now</button>
+      <div id="scrResult" style="margin-top:12px"></div></div>
+
+    <div class="ce-foot"><button class="btn primary" onclick="saveScraper(${r ? r.id : 'null'})">${r ? 'Save changes' : 'Save scraper'}</button>
+      <button class="btn" onclick="closeDrawer()">Cancel</button></div>`;
+  d.querySelectorAll('.chips').forEach(box => box.onclick = e => {
+    const b = e.target.closest('.chk'); if (!b) return;
+    b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on'));
+  });
+  d.querySelector('.s_kind').onchange = () => paintScraperMap(c);
+  paintScraperMap(c);
+}
+
+// The "which part is which" fields change with the type.
+function paintScraperMap(c) {
+  const kind = $('.s_kind').value, f = c.fields || {};
+  const row = (k, label, ph, hint = '') => `<div class="inp"><label>${label}</label>
+    <input class="m_${k}" value="${esc(f[k] || '')}" placeholder="${esc(ph)}">${hint ? `<span class="fine">${hint}</span>` : ''}</div>`;
+  let html = '';
+  if (kind === 'json') {
+    html = `<div class="inp"><label>Where the list of results is</label><input class="s_list" value="${esc(c.list_path || '')}" placeholder="data  (or results.items)">
+        <span class="fine">The name of the list inside the response. Leave empty if the whole response is the list.</span></div>
+      <div class="grid2">${row('name', 'Business name field', 'company_name')}${row('website', 'Website field', 'website')}
+        ${row('email', 'Email field', 'email')}${row('phone', 'Phone field', 'phone')}
+        ${row('city', 'City field', 'location')}${row('url', 'Link to the result', 'url')}
+        ${row('text', 'Description / title field', 'title')}</div>`;
+  } else if (kind === 'rss') {
+    html = `<p class="fine" style="margin:0 0 10px">Feeds have a fixed shape: the headline becomes the name, the link is the source and the description is the text.</p>
+      <div class="inp"><label>Pull the business name out of the headline <span class="opt">optional</span></label>
+        <input class="s_regex" value="${esc(c.name_regex || '')}" placeholder="^(.+?) is hiring">
+        <span class="fine">A pattern whose first bracket is the name. "Acme Ltd is hiring a developer" with <code>^(.+?) is hiring</code> gives "Acme Ltd".</span></div>`;
+  } else {
+    html = `<div class="inp"><label>CSS selector for ONE result</label><input class="s_item" value="${esc(c.item_selector || '')}" placeholder="div.listing">
+        <span class="fine">Right-click a result on the page → Inspect to find it.</span></div>
+      <div class="grid2">${row('name', 'Business name', 'h3', 'a CSS selector inside one result')}
+        ${row('url', 'Link', 'a@href', 'add <code>@href</code> to read an attribute')}
+        ${row('website', 'Website', 'a.website@href')}${row('phone', 'Phone', '.tel')}
+        ${row('email', 'Email', '.email')}${row('city', 'City', '.town')}${row('text', 'Description', 'p')}</div>`;
+  }
+  $('#scrMap').innerHTML = html;
+}
+
+function readScraper(id) {
+  const q = s => ($(s) || {}).value || '', on = s => !!($(s) && $(s).checked);
+  const fields = {};
+  document.querySelectorAll('#scrMap [class^="m_"]').forEach(i => { fields[i.className.slice(2)] = i.value.trim(); });
+  return {
+    id: id || null, label: q('.s_label').trim(), kind: q('.s_kind'), url: q('.s_url').trim(),
+    auth_header: q('.s_auth_header').trim(), auth_value: q('.s_auth_value'),
+    list_path: q('.s_list'), item_selector: q('.s_item'), name_regex: q('.s_regex'), fields,
+    signal: q('.s_signal'), evidence: q('.s_evidence'), country: q('.s_country').trim(), about: q('.s_about'),
+    filter_keywords: on('.s_filter'), link_is_website: on('.s_link'), respect_robots: on('.s_robots'),
+    active: on('.s_active'), bots: [...document.querySelectorAll('#scrBots .chk.on')].map(b => b.dataset.v),
+    keyword: q('.s_tkw').trim(), location: q('.s_tloc').trim(),
+  };
+}
+
+async function testScraper(id) {
+  const out = $('#scrResult'), b = $('#scrTest');
+  b.disabled = true; b.innerHTML = '<span class="spin"></span> Testing…'; out.innerHTML = '';
+  try {
+    const r = await post('/api/admin/scrapers/test', readScraper(id));
+    out.innerHTML = `<div class="${r.found ? 'banner' : 'banner bad'}" style="margin:0 0 10px">${r.found
+      ? `It found <b>${r.found}</b> result${r.found === 1 ? '' : 's'}. Here are the first ones.` : 'It found nothing.'}</div>
+      ${r.errors.map(e => `<div class="hint" style="color:#B42318">${esc(e)}</div>`).join('')}
+      ${r.sample.length ? `<div class="tbl-wrap"><table><thead><tr><th>Business</th><th>Website</th><th>Phone / email</th><th>Evidence</th></tr></thead><tbody>
+        ${r.sample.map(p => `<tr style="cursor:default"><td><b>${esc(p.name)}</b><div class="muted" style="font-size:11.5px">${esc(p.city || '')}</div></td>
+          <td>${p.website ? esc(p.website) : '<span class="muted">—</span>'}</td>
+          <td>${esc(p.phone || '')} ${esc(p.email || '') || (p.phone ? '' : '<span class="muted">—</span>')}</td>
+          <td style="max-width:260px;font-size:12px">${esc(p.evidence)}</td></tr>`).join('')}</tbody></table></div>
+        <p class="hint">A result with no website, email or phone cannot be contacted. The agent looks the website up by name where it can.</p>` : ''}`;
+  } catch (e) { out.innerHTML = `<div class="banner bad">${esc(e.message)}</div>`; }
+  b.disabled = false; b.textContent = '▶ Test it now';
+}
+
+async function saveScraper(id) {
+  const body = readScraper(id);
+  if (!body.label || !body.url) { toast('Give it a name and an address', 'bad'); return; }
+  try {
+    if (id) await api(`/api/admin/scrapers/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    else await post('/api/admin/scrapers', body);
+    toast(id ? 'Scraper saved' : 'Scraper added — it is ready to use', 'good');
+    closeDrawer(); await refreshMeta(); VIEWS.scrapers();
+  } catch (e) { toast(e.message, 'bad'); }
+}
+
+async function deleteScraper(id) {
+  const r = _scr.list.find(x => x.id === id);
+  if (!confirm(`Delete "${r.label}"?\n\nBots stop using it. Leads it already found are kept.`)) return;
+  try { await api(`/api/admin/scrapers/${id}`, { method: 'DELETE' }); toast('Scraper deleted', 'good'); await refreshMeta(); VIEWS.scrapers(); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+
 /* ------------------------------------------------------- admin: payments */
 
 VIEWS.payments = async function () {

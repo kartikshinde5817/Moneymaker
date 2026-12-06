@@ -37,6 +37,8 @@ async def lifespan(app: FastAPI):
 
     with session_scope() as db:
         result = bootstrap(db)
+        from app.services.discovery import custom as custom_scrapers
+        custom_scrapers.load_all(db)  # scrapers the admin built in the panel
         from app.services.pipeline import close_dead_runs
         closed = close_dead_runs(db, "Interrupted - the app restarted while this run was in progress.")
     if closed:

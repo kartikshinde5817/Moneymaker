@@ -613,6 +613,26 @@ class WhatsAppMessage(Base):
     created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow, index=True)
 
 
+class CustomSource(Base):
+    """A lead scraper the admin built in the panel, with no code.
+
+    `config` says what to fetch and which part of each result is the business
+    name, website, phone and so on. The engine in services/discovery/custom.py
+    runs it like any built-in platform. Any API key is stored encrypted.
+    """
+
+    __tablename__ = "custom_sources"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(48), unique=True)
+    label: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(12))  # json | rss | html
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    secret_enc: Mapped[str | None] = mapped_column(Text)
+    last_test: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
+
+
 class AppState(Base):
     """Small shared values, e.g. when the PC sender last checked in."""
 

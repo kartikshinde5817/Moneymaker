@@ -190,7 +190,8 @@ def _throttle(host: str) -> None:
     _last_hit[host] = time.time()
 
 
-def fetch(url: str, *, respect_robots: bool = True, timeout: int | None = None) -> FetchResult:
+def fetch(url: str, *, respect_robots: bool = True, timeout: int | None = None,
+          headers: dict | None = None) -> FetchResult:
     """Fetch one page with every guard applied. Never raises for network errors."""
     normalized = normalize_url(url)
     if not normalized:
@@ -211,6 +212,7 @@ def fetch(url: str, *, respect_robots: bool = True, timeout: int | None = None) 
             "User-Agent": settings.scraper_user_agent,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-GB,en;q=0.9",
+            **(headers or {}),
         }
         with httpx.Client(
             timeout=timeout or settings.fetch_timeout_seconds,
@@ -240,7 +242,7 @@ def fetch(url: str, *, respect_robots: bool = True, timeout: int | None = None) 
                     result.bytes_len = total
                     result.headers = dict(resp.headers)
                     ctype = resp.headers.get("content-type", "")
-                    if "html" in ctype or "text" in ctype or not ctype:
+                    if any(t in ctype for t in ("html", "text", "json", "xml")) or not ctype:
                         encoding = resp.encoding or "utf-8"
                         result.text = raw.decode(encoding, errors="replace")
                     result.ok = resp.status_code < 400
