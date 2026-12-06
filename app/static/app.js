@@ -1891,6 +1891,100 @@ async function dispatchNow() {
 
 /* -------------------------------------------------------------- settings */
 
+// ---- lead platforms: connect by pasting a key -------------------------------------
+let _plats = [];
+
+const PLAT_STATE = {
+  connected: ['sent', 'Connected'], problem: ['rejected', 'Problem'],
+  unchecked: ['pending_approval', 'Not checked yet'], not_connected: ['new', 'Not connected'],
+};
+
+async function loadPlatforms(fresh) {
+  const box = $('#platforms');
+  if (!box) return;
+  try {
+    const r = fresh || await api('/api/admin/platforms');
+    _plats = r.platforms;
+    const names = $('#paNames');
+    if (names && r.ready_made) {
+      names.innerHTML = r.ready_made.map(x => `<option value="${esc(x.name)}">`).join('');
+      $('#paHint').innerHTML = `Ready-made: ${r.ready_made.map(x => `<b>${esc(x.name)}</b> <a href="${esc(x.signup)}" target="_blank" rel="noopener noreferrer">get a key ↗</a>`).join(' · ')}.
+        For other services use <a href="#scrapers">Scrapers</a>.`;
+    }
+    paintPlatforms();
+  } catch (e) { box.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+}
+
+function paintPlatforms() {
+  const botN = k => (META.bots || []).find(b => b.key === k)?.name || k;
+  const order = { connected: 0, problem: 1, unchecked: 2, not_connected: 3 };
+  $('#platforms').innerHTML = [..._plats].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9)).map(p => {
+    const [cls, label] = PLAT_STATE[p.state] || PLAT_STATE.not_connected;
+    const keyed = p.fields.length > 0;
+    const inputs = keyed ? p.fields.map(f => `<input class="pk" data-env="${esc(f.env)}" type="password" autocomplete="new-password"
+        placeholder="${f.has_value ? esc(f.masked) + '  (paste a new one to replace)' : esc(f.label)}" aria-label="${esc(p.name)} ${esc(f.label)}">`).join('') : '';
+    return `<div class="plat" data-id="${esc(p.id)}">
+      <div class="plat-h"><span class="dotc ${p.state}"></span><b>${esc(p.name)}</b>
+        <span class="pill ${cls}">${label}</span>
+        ${p.key_from === 'server' ? '<span class="tag grey">key set on the server</span>' : p.key_from === 'panel' ? '<span class="tag grey">key saved here</span>' : ''}
+        <span class="sp"></span>
+        ${p.state !== 'not_connected' ? `<button class="btn sm" onclick="checkPlatform('${esc(p.id)}', this)">Check</button>` : ''}
+        ${p.key_from === 'panel' || p.kind === 'catalog' ? `<button class="btn sm ghost" onclick="disconnectPlatform('${esc(p.id)}')">Disconnect</button>` : ''}</div>
+      <p>${esc(p.about || '')}</p>
+      <div class="plat-msg ${p.state}">${esc(p.message || '')}${p.checked_at ? ` <span class="muted">· checked ${esc(fmtTime(p.checked_at))}</span>` : ''}</div>
+      ${keyed ? `<div class="plat-key">${inputs}<button class="btn sm primary" onclick="connectPlatform('${esc(p.id)}', this)">${p.state === 'not_connected' ? 'Connect' : 'Save key'}</button>
+        ${p.signup && p.state === 'not_connected' ? `<a class="btn sm ghost" href="${esc(p.signup)}" target="_blank" rel="noopener noreferrer">Get a key ↗</a>` : ''}</div>` : ''}
+      <div class="plat-use"><span class="muted">Finds leads through:</span> ${p.sources.map(x => `<span class="tag">${esc(x.label)}</span>`).join(' ')}
+        <span class="muted" style="margin-left:6px">Used by:</span> ${p.bots.length ? p.bots.map(k => `<span class="tag">${esc(botN(k))}</span>`).join(' ') : '<span class="muted">no bot yet — pick under Bots &amp; pricing</span>'}</div>
+    </div>`;
+  }).join('');
+}
+
+async function connectPlatform(id, btn) {
+  const row = btn.closest('.plat'), values = {};
+  row.querySelectorAll('.pk').forEach(i => { if (i.value.trim()) values[i.dataset.env] = i.value.trim(); });
+  if (!Object.keys(values).length) { toast('Paste the key first', 'bad'); return; }
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Checking…';
+  try {
+    const r = await post(`/api/admin/platforms/${encodeURIComponent(id)}/connect`, { values });
+    toast(r.connected ? 'Connected' : r.platform.message, r.connected ? 'good' : 'bad');
+    await refreshMeta(); loadPlatforms();
+  } catch (e) { toast(e.message, 'bad'); btn.disabled = false; btn.textContent = 'Connect'; }
+}
+
+async function addPlatform() {
+  const name = $('#paName').value.trim(), key = $('#paKey').value.trim(), b = $('#paGo');
+  if (!name || !key) { toast('Enter the platform name and its key', 'bad'); return; }
+  b.disabled = true; b.innerHTML = '<span class="spin"></span> Connecting…';
+  try {
+    const r = await post('/api/admin/platforms/add', { name, key });
+    toast(r.connected ? `${r.platform.name} connected and given to the bots it suits` : r.platform.message, r.connected ? 'good' : 'bad');
+    $('#paName').value = ''; $('#paKey').value = '';
+    await refreshMeta(); loadPlatforms();
+  } catch (e) { toast(e.message, 'bad'); }
+  b.disabled = false; b.textContent = 'Connect';
+}
+
+async function checkPlatform(id, btn) {
+  btn.disabled = true; btn.innerHTML = '<span class="spin dark"></span>';
+  try { await post(`/api/admin/platforms/${encodeURIComponent(id)}/check`); loadPlatforms(); }
+  catch (e) { toast(e.message, 'bad'); btn.disabled = false; btn.textContent = 'Check'; }
+}
+
+async function checkAllPlatforms() {
+  const b = $('#platCheckAll');
+  b.disabled = true; b.innerHTML = '<span class="spin dark"></span> Checking…';
+  try { const r = await post('/api/admin/platforms/check-all'); await loadPlatforms(r); }
+  catch (e) { toast(e.message, 'bad'); }
+  b.disabled = false; b.textContent = 'Check all';
+}
+
+async function disconnectPlatform(id) {
+  if (!confirm('Disconnect this platform?\n\nIts saved key is removed and bots stop using it. Leads it already found are kept.')) return;
+  try { const r = await post(`/api/admin/platforms/${encodeURIComponent(id)}/disconnect`); toast('Disconnected', 'good'); await refreshMeta(); loadPlatforms({ platforms: r.platforms }); }
+  catch (e) { toast(e.message, 'bad'); }
+}
+
 VIEWS.settings = async function () {
   if (!isAdmin()) return go('account');  // server-wide settings are the admin's
   const [s, sched, me, mailStatus] = await Promise.all([
@@ -1921,16 +2015,19 @@ VIEWS.settings = async function () {
       </div>` : ''}
     </div>
 
-    <div class="card"><h3>Free keys — get these in order</h3>
-      <p class="hint">All free, and shared by every user's agents. The top one matters most:
-         every result it returns is a live website the audit can mine for an email address.</p>
-      <div id="freeKeys">Loading…</div>
-    </div>
-
-    <div class="card"><h3>Lead platforms</h3>
-      <p class="hint">Every place the agents can look for leads. Add a key in the server's environment to switch a
-         platform on, then choose which bots use it under <a href="#adminbots">Bots &amp; pricing</a>. More platforms means
-         more and better leads, but each keyed one uses its own search quota.</p>
+    <div class="card" id="platCard">
+      <div class="card-h"><span class="card-ico">${svgIcon(NODE_ICONS.search, 16)}</span>
+        <div><h3>Lead platforms</h3><div class="sub">Where the agents look for leads. Paste a key to connect one, and see at once whether it works.</div></div>
+        <span class="sp"></span><button class="btn sm" id="platCheckAll" onclick="checkAllPlatforms()">Check all</button></div>
+      <div class="plat-add">
+        <b>Add a platform</b>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input id="paName" list="paNames" placeholder="Platform name, e.g. Reed" style="flex:1;min-width:170px">
+          <datalist id="paNames"></datalist>
+          <input id="paKey" type="password" autocomplete="new-password" placeholder="API key" style="flex:1.4;min-width:200px">
+          <button class="btn primary" id="paGo" onclick="addPlatform()">Connect</button></div>
+        <div class="fine" id="paHint" style="margin-top:6px"></div>
+      </div>
       <div id="platforms">Loading…</div>
     </div>
 
@@ -1976,44 +2073,7 @@ VIEWS.settings = async function () {
           <span class="muted">${esc(p.reason)}</span></div>`).join('')}
     </div>`;
 
-  try {
-    const g = await api('/api/sources');
-    const avail = Object.fromEntries(g.sources.map(x => [x.key, x]));
-    const rank = { High: 0, Good: 1, Fair: 2, Low: 3 };
-    $('#platforms').innerHTML = [...g.sources].sort((a, b) => (rank[a.quality] ?? 9) - (rank[b.quality] ?? 9)).map(x => `
-      <div class="plat">
-        <div class="plat-h"><b>${esc(SOURCE_LABEL[x.key] || x.label)}</b>
-          ${x.quality ? `<span class="tag grey">${esc(x.quality)} yield</span>` : ''}
-          <span class="pill ${x.available ? 'sent' : 'rejected'}">${x.available ? 'ready' : 'needs key'}</span></div>
-        <p>${esc(x.about || x.label)}</p>
-        ${!x.available && x.env ? `<div class="plat-k">Set <code>${esc(x.env)}</code>${x.signup ? ` · <a href="${esc(x.signup)}" target="_blank" rel="noopener noreferrer">get a free key ↗</a>` : ''}</div>` : ''}
-      </div>`).join('');
-    $('#freeKeys').innerHTML = g.free_keys.map((k, i) => `
-      <div class="row" style="align-items:flex-start;gap:9px;padding:9px 0;border-top:1px solid var(--line)">
-        <b class="mono" style="min-width:18px;color:var(--muted)">${i + 1}</b>
-        <div style="flex:1;min-width:0">
-          <div class="row" style="gap:7px">
-            <b style="font-size:13px">${esc(k.name)}</b>
-            <span class="tag grey">${esc(k.free)}</span>
-            ${k.configured ? '<span class="pill sent">configured</span>' : '<span class="pill rejected">not set</span>'}
-          </div>
-          <div class="muted" style="font-size:12px;margin-top:3px">${esc(k.why)}</div>
-          <code style="font-size:11px">${esc(k.key)}</code>
-        </div>
-        <a class="btn sm" href="${esc(k.url)}" target="_blank" rel="noopener noreferrer">Get it ↗</a>
-      </div>`).join('') + `
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
-        <div class="muted" style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:7px">Sources per campaign</div>
-        ${Object.entries(g.recommended).map(([svc, list]) => `
-          <div class="row" style="align-items:flex-start;gap:8px;padding:5px 0;font-size:12.5px">
-            <span class="tag" style="flex-shrink:0">${esc(SERVICE_LABEL[svc] || svc)}</span>
-            <span style="flex:1;min-width:0">${list.map(k => {
-              const a = avail[k];
-              return `<span class="pill ${a && a.available ? 'sent' : 'rejected'}" style="margin:0 3px 3px 0">${esc(SOURCE_LABEL[k] || k)}</span>`;
-            }).join('')}</span>
-          </div>`).join('')}
-      </div>`;
-  } catch (e) { $('#freeKeys').innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+  loadPlatforms();
 
   if ($('#logoutBtn')) $('#logoutBtn').onclick = async () => {
     await post('/auth/logout'); location.href = '/login';

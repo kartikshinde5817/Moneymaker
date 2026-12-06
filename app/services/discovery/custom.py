@@ -157,6 +157,10 @@ class CustomScraper:
         return self.active and bool(self.cfg.get("url"))
 
     # ------------------------------------------------------------------
+    def _real(self, url: str) -> str:
+        """The address with the API key put in. Never shown or stored anywhere."""
+        return url.replace("{key}", quote_plus(self._secret)) if "{key}" in url else url
+
     def _urls(self, keywords: list[str], locations: list[str], country: str) -> list[str]:
         url = self.cfg.get("url", "").strip()
         subs = [url]
@@ -172,8 +176,32 @@ class CustomScraper:
         h = {}
         name = (self.cfg.get("auth_header") or "").strip()
         if name and self._secret:
-            h[name] = self._secret
+            import base64
+            template = self.cfg.get("auth_template") or "{key}"
+            basic = base64.b64encode(f"{self._secret}:".encode()).decode()
+            h[name] = template.replace("{key_basic}", basic).replace("{key}", self._secret)
         return h
+
+    def probe(self) -> tuple[bool, str]:
+        """One small request, to tell whether the platform is reachable and the key is accepted."""
+        urls = self._urls(["website"], ["Leeds"], (self.cfg.get("country") or "GB"))
+        if not urls:
+            return False, "No address set."
+        if "{key}" in self.cfg.get("url", "") and not self._secret:
+            return False, "No API key yet."
+        res = fetch(self._real(urls[0]), respect_robots=bool(self.cfg.get("respect_robots", self.kind != "json")),
+                    timeout=20, headers=self._headers())
+        if res.status in (401, 403):
+            return False, "The platform rejected the key (HTTP %s)." % res.status
+        if not res.ok:
+            return False, (res.error or f"HTTP {res.status}").replace(self._secret, "***") if self._secret else (res.error or f"HTTP {res.status}")
+        try:
+            rows = (parse_json(res.text, self.cfg) if self.kind == "json"
+                    else parse_rss(res.text, self.cfg) if self.kind == "rss"
+                    else parse_html(res.text, self.cfg, res.final_url or urls[0]))
+        except Exception as exc:  # noqa: BLE001
+            return False, f"Connected, but the reply could not be read ({type(exc).__name__})."
+        return True, f"Connected. {len(rows)} sample results."
 
     def discover(self, *, service_category: str, keywords: list[str], countries: list[str],
                  locations: list[str], limit: int) -> SourceResult:
@@ -191,10 +219,13 @@ class CustomScraper:
         for url in self._urls(kws, locations, country):
             if len(out.prospects) >= limit:
                 break
-            res = fetch(url, respect_robots=bool(self.cfg.get("respect_robots", self.kind != "json")),
+            res = fetch(self._real(url), respect_robots=bool(self.cfg.get("respect_robots", self.kind != "json")),
                         timeout=20, headers=self._headers())
             if not res.ok:
-                out.errors.append(f"{self.label}: {res.error or 'HTTP ' + str(res.status)} for {url[:80]}")
+                why = (res.error or 'HTTP ' + str(res.status))
+                if self._secret:
+                    why = why.replace(self._secret, "***").replace(quote_plus(self._secret), "***")
+                out.errors.append(f"{self.label}: {why} for {url[:80]}")
                 continue
             try:
                 rows = (parse_json(res.text, self.cfg) if self.kind == "json"
@@ -229,6 +260,8 @@ class CustomScraper:
             blob = f"{name} {text} {row.get('_all', '')}".lower()
             if not any(k.lower() in blob for k in kws):
                 return None
+        if self.cfg.get("skip_regex") and re.search(self.cfg["skip_regex"], name, re.I):
+            return None  # e.g. recruitment agencies advertising on others' behalf
         key = re.sub(r"[^a-z0-9]", "", name.lower())
         if key in seen:
             return None

@@ -533,7 +533,8 @@ def _sync_bots(db: Session, key: str, bots: list[str] | None) -> None:
 @router.get("/scrapers")
 def list_scrapers(db: Session = Depends(get_db)):
     bots = db.execute(select(Bot)).scalars().all()
-    rows = db.execute(select(CustomSource).order_by(CustomSource.created_at.desc())).scalars().all()
+    rows = [r for r in db.execute(select(CustomSource).order_by(CustomSource.created_at.desc())).scalars()
+            if not (r.config or {}).get("template")]  # ready-made platforms live under Settings
     return {"scrapers": [{**_scraper_json(r), "bots": [b.key for b in bots if r.key in (b.sources or [])]} for r in rows],
             "kinds": custom_scrapers.KINDS,
             "signals": {k: v[0] for k, v in custom_scrapers.SIGNALS.items()},
@@ -617,3 +618,109 @@ def test_scraper(payload: TestIn, db: Session = Depends(get_db)):
             row.last_test = {"at": utcnow().isoformat(), "found": report["found"], "errors": len(result.errors)}
             db.commit()
     return report
+
+
+# --- lead platforms: paste a key, see whether it is connected ---------------------------
+
+from app.services import platforms as plat
+
+
+class ConnectIn(BaseModel):
+    values: dict[str, str] = {}
+
+
+class AddPlatformIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+    key: str = Field(min_length=4, max_length=600)
+
+
+@router.get("/platforms")
+def list_platforms(db: Session = Depends(get_db)):
+    return {"platforms": plat.overview(db),
+            "ready_made": [{"name": t["name"], "about": t["about"], "signup": t["signup"]} for t in plat.CATALOG.values()]}
+
+
+def _one(db: Session, pid: str) -> dict:
+    return next(p for p in plat.overview(db) if p["id"] == pid)
+
+
+@router.post("/platforms/add")
+def add_platform(payload: AddPlatformIn, db: Session = Depends(get_db)):
+    """Name + key is all it takes: the rest comes from the ready-made setup."""
+    row, error = plat.add_from_catalog(db, payload.name, payload.key)
+    if row is None:
+        raise HTTPException(404, error)
+    db.commit()
+    custom_scrapers.register_row(row)
+    res = plat.run_check(db, row.key)
+    attached = 0
+    if res["ok"]:
+        attached = plat.attach_to_bots(db, row.key, row.config.get("services", []))
+    db.commit()
+    if attached:
+        from app.scheduler import reschedule
+        reschedule()
+    return {"ok": True, "platform": _one(db, row.key), "connected": res["ok"]}
+
+
+@router.post("/platforms/{pid}/connect")
+def connect_platform(pid: str, payload: ConnectIn, db: Session = Depends(get_db)):
+    if any(p["id"] == pid for p in plat.BUILTIN):
+        if not any((v or "").strip() for v in payload.values.values()):
+            raise HTTPException(400, "Paste the key first.")
+        plat.set_builtin_keys(db, pid, payload.values)
+    else:
+        row = db.execute(select(CustomSource).where(CustomSource.key == pid)).scalar_one_or_none()
+        if row is None:
+            raise HTTPException(404, "platform not found")
+        key = (payload.values.get("KEY") or "").strip()
+        if not key:
+            raise HTTPException(400, "Paste the key first.")
+        row.secret_enc = _tenant.encrypt(key)
+        db.flush()
+        custom_scrapers.register_row(row)
+    db.commit()
+    res = plat.run_check(db, pid)
+    if res["ok"]:
+        changed = sum(plat.attach_to_bots(db, src, services) for src, services in plat.AUTO_USE.get(pid, {}).items())
+        if changed:
+            db.commit()
+            from app.scheduler import reschedule
+            reschedule()
+    db.commit()
+    return {"ok": True, "connected": res["ok"], "platform": _one(db, pid)}
+
+
+@router.post("/platforms/{pid}/check")
+def check_platform(pid: str, db: Session = Depends(get_db)):
+    res = plat.run_check(db, pid)
+    db.commit()
+    return {"ok": res["ok"], "platform": _one(db, pid)}
+
+
+@router.post("/platforms/check-all")
+def check_all_platforms(db: Session = Depends(get_db)):
+    for p in plat.overview(db):
+        if p["state"] != "not_connected":
+            plat.run_check(db, p["id"])
+    db.commit()
+    return {"platforms": plat.overview(db)}
+
+
+@router.post("/platforms/{pid}/disconnect")
+def disconnect_platform(pid: str, db: Session = Depends(get_db)):
+    if any(p["id"] == pid for p in plat.BUILTIN):
+        plat.clear_builtin_keys(db, pid)
+    else:
+        row = db.execute(select(CustomSource).where(CustomSource.key == pid)).scalar_one_or_none()
+        if row is None:
+            raise HTTPException(404, "platform not found")
+        if (row.config or {}).get("template"):  # a ready-made platform: remove it and its bot links
+            _sync_bots(db, row.key, [])
+            db.delete(row)
+            custom_scrapers.unregister(row.key)
+        else:
+            row.secret_enc = None
+            custom_scrapers.register_row(row)
+    db.commit()
+    return {"ok": True, "platforms": plat.overview(db)}

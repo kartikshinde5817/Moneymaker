@@ -613,6 +613,15 @@ class WhatsAppMessage(Base):
     created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow, index=True)
 
 
+class PlatformKey(Base):
+    """An API key the admin pasted into the panel (instead of the server's environment)."""
+
+    __tablename__ = "platform_keys"
+    env_name: Mapped[str] = mapped_column(String(48), primary_key=True)
+    secret_enc: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
+
+
 class CustomSource(Base):
     """A lead scraper the admin built in the panel, with no code.
 
